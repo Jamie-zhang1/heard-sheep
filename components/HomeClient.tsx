@@ -1,4 +1,5 @@
 "use client";
+import { RecordingDial } from "./RecordingDial";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -7,7 +8,7 @@ import {
   FileAudio,
   FileText,
   Image,
-  Mic,
+
   Pause,
   Play,
   Square,
@@ -642,18 +643,20 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
   return (
     <>
-      <main className="safe-scroll px-5" inert={overlay!=="none"}>
+      <main className="safe-scroll px-5 recorder-home" inert={overlay!=="none"}>
         <header className="home-head">
           <div className="brandname"><SheepVisual size="sm" decorative motion="none"/>听到了咩</div>
           <button onClick={()=>router.push("/tasks?filter=todo")}>待办 · {recordItems.flatMap(item=>item.tasks).filter(t=>t.status!=="done").length} ›</button>
         </header>
         <div className="home-grid">
           <section className="capture">
-            <SheepVisual decorative motion="none" className="mascot" />
-            <h1>有什么要记下来？</h1>
-            <button className="record" aria-label="开始录音" onClick={startRecording} disabled={waiting}><Mic size={32}/></button>
+            <h1>有什么要记下来<span>？</span></h1>
+            <div className="dial-slot" data-waiting={waiting}>
+              <RecordingDial/>
+              <button className="dial-trigger" aria-label="开始录音" onClick={startRecording} disabled={waiting}/>
+            </div>
             <div className="caption" role="status">{waiting?"等待麦克风授权…":"开始录音"}</div>
-            <p>结束后可以先改文字，再生成待办</p>
+            <p>最长 8 分钟，结束后可核对原文</p>
             <div className="secondary">
               <button onClick={()=>setOverlay("upload")}><FileAudio size={23}/>上传音频</button>
               <button onClick={()=>setOverlay("paste")}><FileText size={23}/>粘贴文字</button>
@@ -716,10 +719,10 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
       {overlay==="record" && (
         <div className="mobile-overlay" role="dialog" aria-modal="true" aria-label="录音">
-          <section className="record-state">
+          <section className="record-state recording-live">
             <SheepVisual size="sm" decorative motion="none"/>
-            <span className={recordingStatus==="paused"?"":"live"}>{recordingStatus==="paused"?"已暂停":"录音中"}</span>
-            <div className="clock">{formatTimer(seconds)}</div>
+            <span className={recordingStatus==="paused"?"pause-flag":"live"}>{recordingStatus==="paused"?"已暂停":"录音中"}</span>
+            <div className="dial-slot"><RecordingDial live seconds={seconds} marks={marks} paused={recordingStatus==="paused"}/></div><span className="sr-only">{formatTimer(seconds)}</span>
             {meter.length>0&&<div className="wave" aria-hidden="true">{meter.map((v,i)=><i key={i} style={{height:v.height}} className={marks.some(m=>m.time<=v.time&&(i===0?m.time>v.time-.2:m.time>meter[i-1].time))?"flag":""}/>)}</div>}
             <p>{seconds>=MAX_RECORDING_SECONDS-30?"即将或已经达到时长上限，请及时结束录音。":"上限 8 分钟、4 MiB，结束后核对文字。"}</p>
             <div>{interimDisplay||(recordingStatus==="paused"?"已暂停":pausedOnce.current?"结束后统一转写":"等待语音输入，结束后可核对")}</div>

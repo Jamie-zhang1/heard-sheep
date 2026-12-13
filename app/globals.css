@@ -48,7 +48,7 @@
   --ink: #171923;
   --ink-2: #51576B;
   --ink-3: #51576B;
-  --brand: #3345D4;
+  --brand: #3846ed;
   --brand-light: #E8ECFF;
   --brand-warm: #8b6f47;
   --border: #DDE0E9;
@@ -91,8 +91,7 @@ textarea:not([readonly]),input:not([type=file]){border-color:#70768b;font-size:1
 .capture{flex-direction:column;padding:clamp(12px,4vh,52px) 0 24px;text-align:center}
 .capture h1{font:500 30px/40px "Songti SC",SimSun,serif;margin:10px 0 32px}
 .mascot img,.mascot{width:64px;height:64px}
-.capture .record{border-radius:50%;width:104px;height:104px;justify-content:center;background:var(--brand);color:#fff;transition:transform 90ms,background 90ms}
-.capture .record:hover{background:#2838b3}.capture .record:active{transform:scale(.97);background:#202d92}
+
 .caption{font-weight:600;margin-top:12px}
 .capture p,.recent-empty,.privacy,.record-state p,.source-panel small,.candidate-top small{font:14px/22px system-ui;color:var(--ink-2)}
 .secondary{margin-top:26px;width:100%;max-width:430px}
@@ -158,3 +157,69 @@ textarea:not([readonly]),input:not([type=file]){border-color:#70768b;font-size:1
 @media(min-width:1200px){.workspace{padding:32px 0}}
 @media(max-width:380px){.tabs svg{display:none}.screen .tabs button{font-size:13px!important}.capture h1{font-size:26px}.screen .text-xs{font-size:13px}.candidate-top{gap:2px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Recorder — the moving scale and the marker share one time base. */
+body:has(.recorder-home){--background:#f2f3f5;--ink:#151619;background:var(--background)}
+.recorder-home .brandname{gap:5px;font-size:18px;letter-spacing:-.7px}
+.recorder-home .home-head{height:66px}
+.recorder-home .home-head button{display:flex;align-items:center;gap:5px;border-radius:30px;min-height:36px;background:#fff;padding:0 16px;color:var(--ink);font-weight:550;box-shadow:0 1px 3px #2224}
+.recorder-home .capture{position:relative;padding:clamp(15px,4dvh,48px) 0 12px}
+.recorder-home .capture h1{margin:0 0 22px;font:700 clamp(27px,8.6vw,38px)/1.22 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;letter-spacing:-1.9px;text-indent:.5em}
+.recorder-home .capture h1 span{color:#3846ed}
+.dial-slot{position:relative;flex:none;width:min(100vw,420px,51dvh);min-width:min(290px,95vw);aspect-ratio:386/300;isolation:isolate}
+.dial-face{display:block;width:100%;height:100%;overflow:visible;transition:transform .24s cubic-bezier(.2,.8,.25,1)}
+.dial-trigger{position:absolute;left:50%;top:49.667%;transform:translate(-50%,-50%);border-radius:50%;width:39%;aspect-ratio:1;cursor:pointer;z-index:1}
+.dial-slot:has(.dial-trigger:hover) .dial-face{transform:scale(1.022)}
+.dial-slot:has(.dial-trigger:active) .dial-face{transform:scale(.97);transition-duration:90ms}
+.dial-slot[data-waiting=true] .dial-face{opacity:.62}
+.dial-trigger:focus-visible{outline-offset:5px}
+.recorder-home .caption{font-size:20px;margin:12px 0 2px;font-weight:650;letter-spacing:-.6px}
+.recorder-home .secondary{gap:10px;margin:25px auto 0}
+.recorder-home .secondary button{background:white;min-height:78px;border-radius:19px;border:0;box-shadow:0 1px 1px #1619250c,0 3px 13px #20337305;font-size:14px;font-weight:530;gap:6px;transition:transform .2s,box-shadow .2s}
+.recorder-home .secondary button:hover{transform:translateY(-3px);box-shadow:0 6px 20px #22328614}
+.recorder-home .secondary svg{color:var(--ink);stroke-width:1.6}
+.recorder-home .recent{margin-top:24px;border-top:1px solid #d8dae1;padding-top:12px}
+.recorder-home .recent .shadow-card{padding:12px 0 16px}
+.recorder-home .privacy{margin:0 auto 12px;max-width:600px;text-align:center;font-size:12px}
+.recording-live{padding-top:16px;gap:10px;justify-content:flex-start;background:#f2f3f5}
+.recording-live .dial-slot{width:min(94vw,40dvh,400px);min-width:200px}
+.recording-live .wave{height:64px}
+.recording-live .controls{position:sticky;bottom:0;padding:10px 0;margin-top:auto;background:#f2f3f5}
+.recording-live .mark{font-variant-numeric:tabular-nums}
+.workspace:has(.recorder-home) .safe-bottom-nav{background:#fff;border-color:transparent}
+@media(max-width:767px){
+ .workspace:has(.recorder-home) .safe-bottom-nav{width:calc(100% - 28px);min-height:62px;box-shadow:0 1px 2px #17192310,0 8px 20px #1719230a;margin:6px auto max(12px,var(--safe-bottom));border-radius:28px;padding:4px}
+ .workspace:has(.recorder-home) .safe-bottom-nav a[aria-current]{background:#eceeff;border-radius:24px}
+ .recorder-home .home-grid{min-width:0;overflow:visible}
+ .recorder-home .capture{min-width:0}
+ .recorder-home .dial-slot{max-width:calc(100% + 38px)}
+}
+@media(min-width:768px){
+ .workspace:has(.recorder-home){max-width:1440px;position:relative;margin:auto;display:block;padding:0}
+ .workspace:has(.recorder-home) .screen{height:100%}
+ .workspace:has(.recorder-home) .safe-bottom-nav{position:absolute;top:21px;left:50%;transform:translateX(-50%);padding:4px;flex-direction:row;width:auto;border:0;border-radius:44px;min-height:0;gap:2px;box-shadow:0 2px 4px #25376809}
+ .workspace:has(.recorder-home) .safe-bottom-nav a{min-width:78px;justify-content:center;padding:0 15px;gap:5px;height:40px;font-size:14px;border-radius:24px}
+ .workspace:has(.recorder-home) .safe-bottom-nav a[aria-current]{color:#fff;background:#18191d}
+ .workspace:has(.recorder-home) .safe-bottom-nav svg{width:17px}
+ .recorder-home{padding:0 max(40px,5vw)}
+ .recorder-home .home-head{height:92px}
+ .recorder-home .brandname{font-size:21px}
+ .recorder-home .recent{max-width:580px;margin:24px auto}
+ .recorder-home .dial-slot{width:min(50vw,496px,52dvh)}
+ .recorder-home .secondary{max-width:400px}
+}
+@media(min-width:1024px){
+ .recorder-home .home-grid{display:grid;grid-template-columns:minmax(0,1.48fr) minmax(340px,1fr);align-items:center;min-height:calc(100dvh - 152px);padding:22px 0 42px;gap:clamp(38px,5vw,90px)}
+ .recorder-home .recent{margin:0;border:0;padding:12px 0 0 34px;width:100%;border-left:1px solid #d8dbe4}
+ .recorder-home .capture{padding:0}
+ .recorder-home .capture h1{font-size:clamp(38px,3.55vw,56px);letter-spacing:-2.6px;margin-bottom:26px}
+ .recorder-home .dial-slot{width:min(100%,510px,49dvh)}
+ .recorder-home .secondary{margin-top:28px}
+}
+@media(max-height:710px){
+ .recorder-home .capture{padding-top:4px}
+ .recorder-home .capture h1{margin-bottom:12px}
+ .recorder-home .secondary{margin-top:15px}
+ .recorder-home .dial-slot{min-width:0;width:min(46dvh,90vw)}
+}
+@media(prefers-reduced-motion:reduce){.dial-face,.secondary button{transform:none!important}}
