@@ -9,16 +9,16 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        paper: "#FAF8F5",
-        ink: "#1A1916",
-        muted: "#9C9489",
-        line: "#E8E4DF",
-        brand: "#7C6FF7",
-        "brand-light": "#EEE9FF",
-        "surface-2": "#F0EDE8",
-        "ink-2": "#5C574F",
-        "tag-green": "#E8F7EE",
-        "tag-amber": "#FEF3E2",
+        paper: "#F5F6FA",
+        ink: "#171923",
+        muted: "#51576B",
+        line: "#DDE0E9",
+        brand: "#3345D4",
+        "brand-light": "#E8ECFF",
+        "surface-2": "#ECEEF6",
+        "ink-2": "#51576B",
+        "tag-green": "#E8ECFF",
+        "tag-amber": "#FFF0D6",
         "tag-red": "#FDECEA",
         "tag-blue": "#E8F1FD"
       },

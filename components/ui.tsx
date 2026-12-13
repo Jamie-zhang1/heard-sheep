@@ -63,7 +63,7 @@ export function DeleteConfirmSheet({
           {description}
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <button
+          <button autoFocus
             type="button"
             onClick={onCancel}
             disabled={deleting}
@@ -246,9 +246,10 @@ export function StatusBadge({ status }: { status: TaskItem["status"] }) {
   );
 }
 
-export function confirmationIssueCount(task: Pick<TaskItem, "missingInfo" | "confirmQuestions" | "needConfirm">) {
+export function confirmationIssueCount(task: Pick<TaskItem, "missingInfo" | "confirmQuestions" | "needConfirm" | "confirmationAnswers">) {
   if (!task.needConfirm) return 0;
-  return new Set([...task.missingInfo, ...task.confirmQuestions].filter(Boolean)).size;
+  const done = new Set(task.confirmationAnswers?.filter(a=>a.resolved).map(a=>a.question));
+  return new Set([...task.missingInfo, ...task.confirmQuestions].filter(q=>q&&!done.has(q))).size;
 }
 
 export function ConfirmationBadge({ task }: { task: Pick<TaskItem, "missingInfo" | "confirmQuestions" | "needConfirm"> }) {

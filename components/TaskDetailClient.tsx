@@ -18,25 +18,34 @@ export function TaskDetailClient({ initialRecord, initialTask }: { initialRecord
   const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState(() => toForm(initialTask));
 
-  const sourceLabel = initialRecord.source === "recording" ? "原始录音" : initialRecord.source === "upload" ? "上传音频" : "粘贴文本";
+  const sourceLabel = initialRecord.source === "recording" ? "原始录音" : initialRecord.source === "upload" ? "上传音频" : initialRecord.source==="image"?"识别图片":"粘贴文本";
   const planItems = useMemo(() => task.steps.filter(Boolean), [task.steps]);
 
+  const [answers,setAnswers]=useState<Record<string,string>>(()=>Object.fromEntries((task.confirmationAnswers||[]).map(a=>[a.question,a.answer])));
+  const questions=Array.from(new Set([...task.confirmQuestions,...task.missingInfo]));
+  async function saveAnswers(){
+    const entries=questions.map((q,i)=>({question:q,id:task.confirmationAnswers?.find(a=>a.question===q)?.id||"answer-"+i,answer:(answers[q]||"").trim(),resolved:Boolean(answers[q]?.trim()),updatedAt:new Date().toISOString()}));
+    setSaving(true);
+    await patchTask({confirmationAnswers:entries,needConfirm:entries.some(a=>!a.resolved)});
+    setSaving(false);
+  }
   async function patchTask(patch: Partial<TaskItem>) {
-    const response = await fetch(apiPath(`/api/tasks/${task.id}`), {
+    try {const response = await fetch(apiPath(`/api/tasks/${task.id}`), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch)
     });
-    if (!response.ok) return;
+    if (!response.ok) throw Error();
     const data = (await response.json()) as { task: TaskItem };
     setTask(data.task);
     setForm(toForm(data.task));
-    router.refresh();
+    router.refresh();return true;
+    } catch {window.alert("这次修改未保存，请重试。");return false}
   }
 
   async function saveEdit() {
     setSaving(true);
-    await patchTask({
+    const saved=await patchTask({
       title: form.title.trim() || "未命名任务",
       deadlineText: form.deadlineText.trim() || undefined,
       priority: form.priority,
@@ -47,7 +56,7 @@ export function TaskDetailClient({ initialRecord, initialTask }: { initialRecord
       labels: form.labels
     });
     setSaving(false);
-    setEditing(false);
+    if(saved)setEditing(false);
   }
 
   async function deleteCurrentTask() {
@@ -95,7 +104,7 @@ export function TaskDetailClient({ initialRecord, initialTask }: { initialRecord
           <div className="mt-4 flex flex-wrap gap-2">
             <PriorityBadge priority={task.priority} />
             <StatusBadge status={task.status} />
-            {task.deadlineText && <Tag>{task.deadlineText}</Tag>}
+            <Tag>截止 {task.deadlineText||"未指定"}</Tag>
             {task.needConfirm && (
               <button
                 type="button"
@@ -128,12 +137,10 @@ export function TaskDetailClient({ initialRecord, initialTask }: { initialRecord
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-bold">{sourceLabel}</div>
             <div className="mt-0.5 truncate text-xs text-muted">
-              {initialRecord.audioName || "本地记录"} · {formatDuration(initialRecord.audioDuration)} · {formatDateTime(initialRecord.createdAt)}
+              {initialRecord.audioName || "记录"} · {formatDuration(initialRecord.audioDuration)} · {formatDateTime(initialRecord.createdAt)}
             </div>
           </div>
-          <button className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-2 text-ink-2" aria-label="播放">
-            <Play size={12} fill="currentColor" />
-          </button>
+          <button className="text-brand text-sm" onClick={()=>router.push("/result/"+initialRecord.id)}>原文</button>
         </section>
 
         <DetailSection title="整理后内容">
@@ -185,7 +192,10 @@ export function TaskDetailClient({ initialRecord, initialTask }: { initialRecord
         </DetailSection>
 
         <DetailSection id="confirm" title="建议确认问题">
-          <InfoList items={task.confirmQuestions} empty="暂无建议确认问题。" />
+          {questions.length?<div className="grid gap-4">
+            {questions.map(q=><label key={q}>{q}<input className="input mt-1" placeholder="稍后确认可留空" value={answers[q]||""} onChange={e=>setAnswers({...answers,[q]:e.target.value})}/></label>)}
+            <button className="bg-brand rounded-xl text-white py-3" disabled={saving} onClick={saveAnswers}>保存确认信息</button>
+          </div>:<p>暂无建议确认问题。</p>}
         </DetailSection>
 
         {(task.confirmationAnswers?.length ?? 0) > 0 && (
@@ -301,7 +311,7 @@ export function TaskDetailClient({ initialRecord, initialTask }: { initialRecord
               />
             </div>
             <div className="rounded-2xl border border-line bg-white p-3.5 text-[13px] leading-6 text-ink-2 shadow-card">
-              删除后，这条任务会从任务页移除；如果它来自 AI 候选任务，结果页会恢复为可重新加入。
+              {initialRecord.candidateTasks?.some(c=>c.addedTaskId===task.id)?"移出后可以从原记录重新加入。":"这项手动任务将被删除，无法重新加入。"}
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button

@@ -55,6 +55,16 @@ export function TasksClient({ records }: { records: RecordItem[] }) {
     setItems(records);
   }, [records]);
 
+  useEffect(()=>{
+    const view=window.history.state?.taskView;
+    if(view){
+      setFilter(view.filter);setPriorityFilter(view.priorityFilter);
+      setSelectedRecordIds(view.selectedRecordIds);setSelectionMode(view.selectionMode);
+      setShowFilters(view.showFilters);
+      requestAnimationFrame(()=>document.querySelector("main.safe-scroll")?.scrollTo(0,view.y));
+    }
+  },[]);
+
   const rows = useMemo<AnalysisRow[]>(
     () =>
       items
@@ -188,7 +198,9 @@ export function TasksClient({ records }: { records: RecordItem[] }) {
         </div>
       )}
 
-      <main className="safe-scroll px-5 py-1">
+      <main className="safe-scroll px-5 py-1" onClickCapture={event=>{
+        if((event.target as HTMLElement).closest("a")) window.history.replaceState({...history.state,taskView:{filter,priorityFilter,selectedRecordIds,selectionMode,showFilters,y:event.currentTarget.scrollTop}},"");
+      }}>
         {selectionMode && visibleRows.length > 0 && (
           <SelectionToolbar
             selectedCount={selectedVisibleIds.length}
@@ -212,7 +224,8 @@ export function TasksClient({ records }: { records: RecordItem[] }) {
             ))}
           </div>
         ) : (
-          <EmptyState title="还没有任务，先录一段试试" description="生成任务计划并确认加入后，任务会出现在这里。" />
+          <div className="py-10 text-center"><p>{rows.length?"没有符合条件的任务":"清单还是空的"}</p>
+          <button className="mt-3 text-brand" onClick={()=>{if(!rows.length)router.push("/");else{setFilter("all");setPriorityFilter("all")}}}>{rows.length?"清除筛选":"去记录"}</button></div>
         )}
       </main>
 
@@ -289,6 +302,7 @@ function AnalysisTaskCard({
         </div>
       </Link>
 
+      {record.tasks.map(t=><Link key={t.id} href={"/task/"+t.id+"?from=tasks"} className="flex items-center justify-between gap-3 border-t border-line py-3 mt-3"><span>{t.title}</span><StatusBadge status={t.status}/></Link>)}
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3 text-[11px] font-semibold text-muted">
         <Link href={href} className="inline-flex min-w-0 flex-1 items-center gap-1.5">
           <CheckCircle2 size={13} className="shrink-0 text-brand" />

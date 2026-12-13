@@ -47,7 +47,25 @@ export function ResultView({ record }: { record: RecordItem }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [candidates, setCandidates] = useState<CandidateTaskItem[]>(() => initialCandidateTasks(record));
   const [joinedTasks, setJoinedTasks] = useState(record.tasks);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(()=>initialCandidateTasks(record).filter(t=>t.candidateStatus!=="added").map(t=>t.id));
+  const [notice,setNotice]=useState("");
+  const [evidence,setEvidence]=useState("");
+  const original=record.rawText||record.transcriptText||"";
+  const at=evidence?original.indexOf(evidence):-1;
+  function locate(sentence:string){
+    setEvidence(sentence);
+    requestAnimationFrame(()=>document.getElementById("quote")?.scrollIntoView({block:"nearest"}));
+  }
+  async function reconcile(){
+    setNotice("写入未确认，请核对后重试。");
+    try{
+      const r=await fetch(apiPath("/api/records/"+record.id),{cache:"no-store"});
+      if(!r.ok)return;
+      const data=await r.json();
+      setCandidates(initialCandidateTasks(data.record));setJoinedTasks(data.record.tasks);
+      setNotice("已重新读取记录，未加入的项目可以重试。");
+    }catch{setNotice("未能连接服务，选择已保留。")}
+  }
   const [selectedAddedIds, setSelectedAddedIds] = useState<string[]>([]);
   const [deleteAddedOpen, setDeleteAddedOpen] = useState(false);
   const [deletingAddedBatch, setDeletingAddedBatch] = useState(false);
@@ -71,7 +89,7 @@ export function ResultView({ record }: { record: RecordItem }) {
     [candidates]
   );
   const showAiMeta =
-    process.env.NODE_ENV !== "production" &&
+
     record.aiMeta &&
     (record.aiMeta.fallbackUsed || record.aiMeta.provider === "mock" || record.aiMeta.provider === "mock_fallback");
 
@@ -121,7 +139,7 @@ export function ResultView({ record }: { record: RecordItem }) {
       candidate.id === confirmingId ? { ...candidate, ...patch } : candidate
     );
     setSavingConfirmation(true);
-    setCandidates(nextCandidates);
+
     try {
       const response = await fetch(apiPath(`/api/records/${record.id}`), {
         method: "PATCH",
@@ -135,7 +153,7 @@ export function ResultView({ record }: { record: RecordItem }) {
       setConfirmationForm([]);
       router.refresh();
     } catch {
-      setCandidates(candidates);
+      setCandidates(candidates);window.alert("确认信息未保存，请重试。");
     } finally {
       setSavingConfirmation(false);
     }
@@ -148,7 +166,7 @@ export function ResultView({ record }: { record: RecordItem }) {
       candidate.id === editingId ? { ...candidate, ...patch } : candidate
     );
     setSavingEdit(true);
-    setCandidates(nextCandidates);
+
     try {
       const response = await fetch(apiPath(`/api/records/${record.id}`), {
         method: "PATCH",
@@ -162,7 +180,7 @@ export function ResultView({ record }: { record: RecordItem }) {
       setForm(null);
       router.refresh();
     } catch {
-      setCandidates(candidates);
+      window.alert("未能保存修改，请重试。");
     } finally {
       setSavingEdit(false);
     }
@@ -186,14 +204,14 @@ export function ResultView({ record }: { record: RecordItem }) {
       setJoinedTasks(data.record.tasks);
       setCandidates(initialCandidateTasks(data.record));
       setSelectedIds((items) => items.filter((id) => id !== candidate.id));
-      router.refresh();
-    } finally {
+      setNotice("已加入 1 项");router.refresh();
+    } catch {await reconcile()} finally {
       setBusyId(null);
     }
   }
 
   async function addSelectedCandidates() {
-    if (!selectedPendingIds.length || batchSaving) return;
+    if(!selectedPendingIds.length||batchSaving||busyId||deletingAddedBatch)return;
     setBatchSaving(true);
     try {
       const selectedCandidates = candidates.filter((candidate) => selectedPendingIds.includes(candidate.id));
@@ -213,8 +231,8 @@ export function ResultView({ record }: { record: RecordItem }) {
       setJoinedTasks(data.record.tasks);
       setCandidates(initialCandidateTasks(data.record));
       setSelectedIds([]);
-      router.refresh();
-    } finally {
+      setNotice("已加入 "+selectedCandidates.length+" 项");router.refresh();
+    } catch {await reconcile()} finally {
       setBatchSaving(false);
     }
   }
@@ -242,7 +260,7 @@ export function ResultView({ record }: { record: RecordItem }) {
       setSelectedAddedIds([]);
       setDeleteAddedOpen(false);
       router.refresh();
-    } finally {
+    } catch {await reconcile()} finally {
       setDeletingAddedBatch(false);
     }
   }
@@ -259,10 +277,10 @@ export function ResultView({ record }: { record: RecordItem }) {
         </button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="truncate text-base font-bold text-ink">AI 分析结果</h1>
+            <h1 className="truncate font-bold">{record.title}</h1>
             {showAiMeta && (
               <span className="inline-flex h-5 items-center justify-center rounded-full bg-brand-light px-2 text-[10px] font-bold text-brand">
-                {record.aiMeta?.fallbackUsed ? "Fallback" : "Mock AI"}
+                示例结果
               </span>
             )}
           </div>
@@ -284,12 +302,16 @@ export function ResultView({ record }: { record: RecordItem }) {
         <span>·</span>
         <span>{formatDuration(record.audioDuration)}</span>
       </div>
-      <div className="mx-5 flex shrink-0 rounded-2xl bg-surface-2 p-1">
+      <div className="tabs" role="tablist" onKeyDown={e=>{
+        if(!["ArrowRight","ArrowLeft"].includes(e.key))return;
+        e.preventDefault();const index=(tabs.findIndex(t=>t.key===tab)+(e.key==="ArrowRight"?1:2))%3;
+        setTab(tabs[index].key);e.currentTarget.querySelectorAll("button")[index].focus();
+      }}>
         {tabs.map((item) => {
           const Icon = item.icon;
           return (
             <button
-              key={item.key}
+              key={item.key} role="tab" aria-selected={tab===item.key} tabIndex={tab===item.key?0:-1}
               onClick={() => setTab(item.key)}
               className={`flex flex-1 items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-semibold transition ${
                 tab === item.key ? "bg-white text-ink shadow-card" : "text-muted"
@@ -301,7 +323,13 @@ export function ResultView({ record }: { record: RecordItem }) {
           );
         })}
       </div>
-      <main className="safe-scroll px-5 py-4">
+      <div className="review">
+        <aside className="source-panel">
+          <h2 className="mb-4 font-bold">原文</h2>
+          {at<0?original:<>{original.slice(0,at)}<mark id="quote">{evidence}</mark>{original.slice(at+evidence.length)}</>}
+          {at<0&&evidence&&<p id="quote" className="mt-4"><small>候选依据</small><br/>{evidence}</p>}
+        </aside>
+      <main className="safe-scroll px-5 py-4" role="tabpanel" key={tab}>
         {tab === "text" && (
           <div className="space-y-2">
             {record.marks && record.marks.length > 0 && (
@@ -309,7 +337,7 @@ export function ResultView({ record }: { record: RecordItem }) {
                 <div className="space-y-1.5">
                   {record.marks.map((mark) => (
                     <div key={mark.id} className="flex items-center gap-2 text-[12px]">
-                      <span className="text-brand">标记</span>
+                    <span className="mark">标记</span>
                       <span className="font-medium text-ink">{mark.label}</span>
                       <span className="text-muted">
                         {Math.floor(mark.time / 60)}:{String(mark.time % 60).padStart(2, "0")}
@@ -319,6 +347,7 @@ export function ResultView({ record }: { record: RecordItem }) {
                 </div>
               </ResultBlock>
             )}
+            <div className="md:hidden"><ResultBlock title="原文"><p className="whitespace-pre-wrap">{original}</p></ResultBlock></div>
             <ResultBlock title="核心摘要">
               <p className="text-sm leading-7">{record.summary}</p>
             </ResultBlock>
@@ -351,62 +380,29 @@ export function ResultView({ record }: { record: RecordItem }) {
 
         {tab === "tasks" && (
           <div className="space-y-3">
-            <ResultBlock title="加入任务清单">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 text-sm leading-6 text-ink-2">
-                  AI 生成的内容会先停在候选区，只有确认加入后才会出现在任务页。
-                </div>
-                <span className="shrink-0 rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-bold text-muted">
-                  {addedCandidates.length}/{candidates.length}
-                </span>
-              </div>
-              {pendingCandidates.length > 0 && (
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={toggleAllPending}
-                    className="inline-flex h-10 items-center justify-center rounded-xl border border-line bg-white px-3 text-xs font-bold text-ink-2 transition active:bg-surface-2"
-                  >
-                    {allPendingSelected ? "取消全选" : "全选候选"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={addSelectedCandidates}
-                    disabled={!selectedPendingIds.length || batchSaving}
-                    className="inline-flex h-10 items-center justify-center gap-1 rounded-xl bg-brand px-3 text-xs font-bold text-white shadow-btn transition active:scale-[0.99] disabled:opacity-50"
-                  >
-                    <CheckCheck size={14} />
-                    {batchSaving ? "加入中" : `批量加入 ${selectedPendingIds.length ? selectedPendingIds.length : ""}`}
-                  </button>
-                </div>
-              )}
-              {addedCandidates.length > 0 && (
-                <div className="mt-3">
-                  <SelectionToolbar
-                    selectedCount={selectedAddedVisibleIds.length}
-                    allSelected={allAddedSelected}
-                    deleting={deletingAddedBatch}
-                    deleteLabel="移出所选"
-                    onToggleAll={toggleAllAdded}
-                    onDelete={() => setDeleteAddedOpen(true)}
-                  />
-                </div>
-              )}
-            </ResultBlock>
-
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold">待加入 {pendingCandidates.length} 项</h2>
+              <button className="py-3 text-brand" disabled={!pendingCandidates.length} onClick={toggleAllPending}>{allPendingSelected?"取消全选":"全选"}</button>
+            </div>
+            {notice&&<p role="status">{notice}　<button className="text-brand" onClick={()=>router.push("/tasks")}>查看任务</button></p>}
             {candidates.length ? (
-              candidates.map((candidate) => (
-                <CandidateTaskCard
-                  key={candidate.id}
-                  candidate={candidate}
-                  selected={candidate.candidateStatus === "added" ? selectedAddedIds.includes(candidate.id) : selectedIds.includes(candidate.id)}
-                  busy={busyId === candidate.id}
-                  onSelect={() => (candidate.candidateStatus === "added" ? toggleAddedSelected(candidate.id) : toggleSelected(candidate.id))}
-                  onEdit={() => openEdit(candidate)}
-                  onConfirm={() => openConfirm(candidate)}
-                  onAdd={() => addCandidate(candidate)}
-                  onOpenTask={(taskId) => router.push(`/task/${taskId}`)}
-                />
+              [pendingCandidates,addedCandidates].map((group,index)=>group.length>0&&(
+                <section key={index} className="space-y-3">
+                  {index===1&&<>
+                    <h2 className="pt-4 font-semibold">已加入 {group.length} 项</h2>
+                    <SelectionToolbar selectedCount={selectedAddedVisibleIds.length} allSelected={allAddedSelected} deleting={deletingAddedBatch}
+                      deleteLabel="移出所选" onToggleAll={toggleAllAdded} onDelete={()=>setDeleteAddedOpen(true)}/>
+                  </>}
+                  {group.map(candidate=>
+                    <CandidateTaskCard key={candidate.id} candidate={candidate}
+                      selected={(index?selectedAddedIds:selectedIds).includes(candidate.id)}
+                      busy={!!busyId||batchSaving||deletingAddedBatch}
+                      onSelect={()=>index?toggleAddedSelected(candidate.id):toggleSelected(candidate.id)}
+                      onEdit={()=>openEdit(candidate)} onConfirm={()=>openConfirm(candidate)}
+                      onAdd={()=>addCandidate(candidate)} onOpenTask={taskId=>router.push("/task/"+taskId)}
+                      onLocate={()=>locate(candidate.sourceEvidence)}/>
+                  )}
+                </section>
               ))
             ) : (
               <ResultBlock title="未发现明确待办">
@@ -430,7 +426,7 @@ export function ResultView({ record }: { record: RecordItem }) {
                         <div className="text-sm font-semibold leading-5">{task.title}</div>
                         <div className="mt-1 text-[11px] text-muted">{task.priorityReason || "按依赖和截止时间排序。"}</div>
                       </div>
-                      {task.candidateStatus === "added" && (
+                      {task.candidateStatus !== "added" ? <button className="text-brand text-sm" onClick={()=>openEdit(task)}>候选 · 编辑</button> : (
                         <span className="shrink-0 rounded-full bg-tag-green px-2 py-1 text-[10px] font-bold text-[#16A34A]">
                           已加入
                         </span>
@@ -456,7 +452,10 @@ export function ResultView({ record }: { record: RecordItem }) {
             </ResultBlock>
           </div>
         )}
-      </main>
+      </main></div>
+      {tab==="tasks"&&pendingCandidates.length>0&&<div className="joinbar"><button disabled={!selectedPendingIds.length||batchSaving||!!busyId||deletingAddedBatch} onClick={addSelectedCandidates}>
+        {batchSaving?"正在加入…":selectedPendingIds.length?"加入清单（"+selectedPendingIds.length+"）":"请选择要加入的任务"}
+      </button></div>}
 
       {confirmingId && (
         <div className="absolute inset-0 z-40 flex items-end bg-black/30">
@@ -661,7 +660,7 @@ function CandidateTaskCard({
   onEdit,
   onConfirm,
   onAdd,
-  onOpenTask
+  onOpenTask,onLocate
 }: {
   candidate: CandidateTaskItem;
   selected: boolean;
@@ -670,37 +669,25 @@ function CandidateTaskCard({
   onEdit: () => void;
   onConfirm: () => void;
   onAdd: () => void;
-  onOpenTask: (taskId: string) => void;
+  onOpenTask:(id:string)=>void;onLocate:()=>void;
 }) {
   const added = candidate.candidateStatus === "added";
   const confirmed = !candidate.needConfirm && (candidate.confirmationAnswers?.some((item) => item.resolved) ?? false);
+  const [open,setOpen]=useState(false);
   return (
-    <div className={`rounded-2xl bg-white p-4 shadow-card transition ${added ? "border border-tag-green" : ""}`}>
-      <div className="mb-2 flex items-start gap-3">
-        <button
-          type="button"
-          onClick={onSelect}
-          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${
-            selected ? "border-brand bg-brand text-white" : "border-line bg-white text-transparent"
-          }`}
-          aria-label={selected ? "取消选择任务" : "选择任务"}
-        >
-          <Check size={14} strokeWidth={3} />
+    <div className="candidate">
+      <div className="candidate-top">
+        <label><input type="checkbox" aria-label={"选择 "+candidate.title} checked={selected} disabled={busy} onChange={onSelect}/></label>
+        <button aria-expanded={open} onClick={()=>{if(!open)onLocate();setOpen(!open)}}>
+          <strong>{candidate.title}</strong>
+          <small>{added?"✓ 已加入 · ":""}截止 {candidate.deadlineText||"未指定"}{candidate.needConfirm?" · 需确认":""}</small>
         </button>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <h3 className="min-w-0 flex-1 text-[16px] font-black leading-snug text-ink">{candidate.title}</h3>
-            <span
-              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                added ? "bg-tag-green text-[#16A34A]" : "bg-brand-light text-brand"
-              }`}
-            >
-              {added ? "已加入" : "候选"}
-            </span>
-          </div>
-          <p className="mt-1.5 line-clamp-3 text-[13px] leading-6 text-ink-2">{candidate.description}</p>
-        </div>
+        <ChevronRight size={18} style={{transform:open?"rotate(90deg)":""}} aria-hidden="true"/>
       </div>
+      {open&&<div className="pl-3 pb-4">
+        <blockquote><button className="font-semibold text-brand" onClick={onLocate}>查看依据</button><br/>{candidate.sourceEvidence||"暂无原文依据"}</blockquote>
+        <p>{candidate.description}</p>
+        {candidate.confirmQuestions?.map((q,i)=><p key={i} className="mt-2 text-sm text-amber-900">? {q}</p>)}
       <div className="mt-3 flex flex-wrap gap-1.5">
         <TaskLabelList labels={candidate.labels} limit={2} />
         <PriorityBadge priority={candidate.priority} />
@@ -708,9 +695,7 @@ function CandidateTaskCard({
         {confirmed && <Pill tone="light">已确认</Pill>}
         {candidate.deadlineText && <Pill tone="muted">{candidate.deadlineText}</Pill>}
       </div>
-      <div className="mt-3 rounded-xl border-l-[3px] border-brand bg-brand-light/45 px-3 py-2 text-xs italic leading-5 text-ink-2">
-        {candidate.sourceEvidence}
-      </div>
+
       <div className="mt-3 flex gap-2">
         {added ? (
           <button
@@ -753,6 +738,7 @@ function CandidateTaskCard({
           </div>
         )}
       </div>
+      </div>}
     </div>
   );
 }

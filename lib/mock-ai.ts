@@ -16,6 +16,21 @@ export function shouldReturnNoTask(rawText: string) {
 export function buildMockAnalysis(rawText: string, source: SourceType): AnalyzeResult {
   const text = normalize(rawText);
 
+  // A deterministic example for the review flow, only used by the mock provider.
+  if(text==="周三前发新版需求说明。演示截图也更新一下。埋点变更先记下来，今天不改。"){
+    return {
+      title:"新版需求说明与演示截图",summary:"周三前发新版需求说明，更新演示截图。埋点变更暂缓。",
+      organized_text:{cleaned_text:text,key_points:["发新版需求说明","更新演示截图"],time_mentions:["周三前"],special_requirements:["埋点变更先记下来，今天不改。"]},
+      tasks:["发新版需求说明","更新演示截图"].map((title,i)=>({
+        id:"example-"+i,title,description:i?"换成新版界面的截图。":"核对新版说明后发出。",priority:i?"medium":"high",
+        priority_reason:i?"未给出时间要求":"有明确的时间要求",deadline_text:i?"":"周三前",deadline_date:null,
+        deliverable:i?"演示截图":"需求说明",assignee:"",dependencies:[],steps:[],missing_info:[],
+        confirm_questions:i?["需要更新哪些页面？"]:["发送给谁？"],risk:"",source_evidence:text.split("。")[i]+"。",
+        confidence:"high",need_confirm:true,status:"todo"
+      })),global_confirm_questions:[],warnings:[]
+    };
+  }
+
   if (shouldReturnNoTask(text)) {
     return {
       title: "口头内容整理",

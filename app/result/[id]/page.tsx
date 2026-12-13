@@ -10,7 +10,7 @@ export default async function ResultPage({ params }: { params: Promise<{ id: str
   const record = await getRecord(id);
   if (!record) redirect("/");
   return (
-    <PhoneShell active="home">
+    <PhoneShell active="history">
       <ResultView record={record} />
     </PhoneShell>
   );

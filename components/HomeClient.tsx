@@ -11,7 +11,7 @@ import {
   Pause,
   Play,
   Square,
-  Upload,
+  Flag,
   X
 } from "lucide-react";
 import { PwaInstallPrompt } from "./PwaInstallPrompt";
@@ -40,12 +40,7 @@ type Overlay =
   | "ai-error"
   | "no-task";
 
-const EXAMPLE_TEXT =
-  "你帮我把这个活动方案再整理一下，明天下午前先给我一个初稿。重点补一下用户画像和预算，竞品案例也可以加两个。预算那里如果没有具体数据，你先按大概范围写，但要标出来。";
-
-const TRANSCRIBE_STEPS = ["正在上传录音", "正在转写语音", "正在整理文字"];
-const IMAGE_STEPS = ["正在上传图片", "正在识别文字", "正在整理可确认内容"];
-const ANALYZE_STEPS = ["正在整理口头内容", "正在提取待办事项", "正在生成执行方案", "正在检查缺失信息"];
+const EXAMPLE_TEXT = "周三前发新版需求说明。演示截图也更新一下。埋点变更先记下来，今天不改。";
 
 type TranscriptDraft = {
   text: string;
@@ -94,10 +89,70 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   const [imageText, setImageText] = useState("");
   const [pasteText, setPasteText] = useState("");
   const [pasteError, setPasteError] = useState("");
+  const [allowShortAudio,setAllowShortAudio]=useState(false);
   const [allowShortPaste, setAllowShortPaste] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptDraft | null>(null);
   const [confirmedText, setConfirmedText] = useState("");
-  const [processStep, setProcessStep] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  const [audioDuration,setAudioDuration] = useState<number>();
+  const [meter,setMeter] = useState<number[]>([]);
+  const [photoBusy,setPhotoBusy] = useState(false);
+  const [photoChanged,setPhotoChanged] = useState(false);
+  const [stage,setStage] = useState("");
+  const [leave,setLeave] = useState(false);
+  const alive=useRef(true);
+  const elapsed=useRef(0), started=useRef(0), pausedOnce=useRef(false);
+  const totalSeconds=()=> (elapsed.current+(started.current ? performance.now()-started.current : 0))/1000;
+  const locked=useRef(false);
+
+  useEffect(()=>{
+    if(!uploadFile)return;
+    const audio=new Audio(), url=URL.createObjectURL(uploadFile);
+    audio.onloadedmetadata=()=>{if(Number.isFinite(audio.duration))setAudioDuration(audio.duration)};
+    audio.preload="metadata"; audio.src=url;
+    return ()=>{audio.onloadedmetadata=null;URL.revokeObjectURL(url)};
+  },[uploadFile]);
+
+  useEffect(()=>{
+    if(overlay!=="record"||!recorder||recordingStatus==="paused"||!window.AudioContext)return;
+    let ctx:AudioContext|undefined,interval:number|undefined;
+    try {
+      ctx=new AudioContext();
+      const analyser=ctx.createAnalyser();analyser.fftSize=512;
+      ctx.createMediaStreamSource(recorder.stream).connect(analyser);
+      const buf=new Uint8Array(analyser.fftSize);
+      interval=window.setInterval(()=>{
+        if(ctx?.state!=="running")return;
+        analyser.getByteTimeDomainData(buf);
+        const peak=buf.reduce((max,v)=>Math.max(max,Math.abs(v-128)),0);
+        setMeter(old=>[...old.slice(-45),Math.min(60,3+peak*1.1)]);
+      },100);
+    }catch {setMeter([])}
+    return ()=>{clearInterval(interval);void ctx?.close()};
+  },[overlay,recorder,recordingStatus]);
+
+  useEffect(()=>{
+    if(overlay==="none")return;
+    const previous=document.activeElement as HTMLElement|null;
+    const panel=document.querySelector<HTMLElement>(".mobile-overlay");
+    (panel?.querySelector<HTMLElement>("textarea,button:not(:disabled)")||panel)?.focus();
+    const key=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){
+        if(overlay==="record")setLeave(true);
+        else if(!["transcribing","analyzing","understanding-image"].includes(overlay))setOverlay("none");
+      }
+      if(e.key==="Tab"&&panel){
+        const all=Array.from(panel.querySelectorAll<HTMLElement>("button:not(:disabled),input,textarea")).filter(x=>x.offsetWidth);
+        if(e.shiftKey&&document.activeElement===all[0]){e.preventDefault();all.at(-1)?.focus()}
+        else if(!e.shiftKey&&document.activeElement===all.at(-1)){e.preventDefault();all[0]?.focus()}
+      }
+    };
+    const protect=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true};
+    const back=()=>{history.pushState(history.state,"",location.href);setLeave(true)};
+    if(overlay==="record"){history.pushState(history.state,"",location.href);window.addEventListener("popstate",back);window.addEventListener("beforeunload",protect)}
+    window.addEventListener("keydown",key);
+    return ()=>{window.removeEventListener("keydown",key);window.removeEventListener("popstate",back);window.removeEventListener("beforeunload",protect);previous?.focus()};
+  },[overlay]);
   const [lastError, setLastError] = useState("");
   const [transcribeErrorMode, setTranscribeErrorMode] = useState<"retry" | "record" | "upload">("retry");
   const [noTaskRecordId, setNoTaskRecordId] = useState<string | null>(null);
@@ -113,7 +168,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
   // Start SpeechRecognition when recording starts
   useEffect(() => {
-    if (overlay !== "record") {
+    if (overlay !== "record" || recordingStatus==="paused" || pausedOnce.current) {
       // Cleanup if we leave recording state
       speechRecognitionRef.current?.abort();
       speechRecognitionRef.current = null;
@@ -137,7 +192,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       speechRecognitionRef.current = null;
       interimTextRef.current = "";
     };
-  }, [overlay]);
+  }, [overlay, recordingStatus]);
 
   useEffect(() => {
     setRecordItems(records);
@@ -150,9 +205,9 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   useEffect(() => {
     if (overlay !== "record" || recordingStatus !== "recording") return;
     const id = window.setInterval(() => {
-      secondsRef.current += 1;
+      secondsRef.current=Math.floor(totalSeconds());
       setSeconds(secondsRef.current);
-    }, 1000);
+    }, 150);
     // Poll interim text for display
     const interimId = window.setInterval(() => {
       const text = interimTextRef.current;
@@ -165,35 +220,27 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   }, [overlay, recordingStatus]);
 
   useEffect(() => {
-    if (overlay !== "transcribing" && overlay !== "analyzing" && overlay !== "understanding-image") return;
-    const max =
-      overlay === "transcribing"
-        ? TRANSCRIBE_STEPS.length
-        : overlay === "understanding-image"
-          ? IMAGE_STEPS.length
-          : ANALYZE_STEPS.length;
-    setProcessStep(0);
-    const id = window.setInterval(() => {
-      setProcessStep((value) => Math.min(value + 1, max - 1));
-    }, 650);
-    return () => window.clearInterval(id);
-  }, [overlay]);
-
-  useEffect(() => {
+    alive.current=true;
     return () => {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
+      alive.current=false; stoppingRef.current=true;
+      streamRef.current?.getTracks().forEach(track=>track.stop());
     };
   }, []);
 
   async function startRecording() {
+    if(waiting||recorder)return;
     if (!("MediaRecorder" in window) || !navigator.mediaDevices?.getUserMedia) {
-      setLastError("当前浏览器不支持录音，请改用粘贴转写稿。");
+      setLastError("当前浏览器不支持录音，请改用粘贴文字。");
       setOverlay("mic-error");
       return;
     }
 
+    setWaiting(true);setLastError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if(!alive.current){stream.getTracks().forEach(t=>t.stop());return}
+      streamRef.current=stream;
+      setMarks([]);setLeave(false);setMeter([]);setInterimDisplay("");pausedOnce.current=false;
       const mimeType = pickRecordingMimeType();
       const mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       chunksRef.current = [];
@@ -207,7 +254,10 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
         stream.getTracks().forEach((track) => track.stop());
         setRecorder(null);
         if (stoppingRef.current) return;
-        const finalDuration = secondsRef.current;
+      const finalDuration = secondsRef.current;
+      if(audioLimitMessage(blob,finalDuration)){
+        void transcribeAudio(blob,"recording",finalDuration,recordingFileName(blob.type));return;
+      }
         if (finalDuration < 5) {
           speechRecognitionRef.current?.abort();
           speechRecognitionRef.current = null;
@@ -220,40 +270,37 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
         void finishRecordingWithSpeechRecognition(blob, finalDuration);
       };
       mediaRecorder.start();
-      setRecorder(mediaRecorder);
+      started.current=performance.now();elapsed.current=0;
+      setRecorder(mediaRecorder);setAllowShortAudio(false);
       setRecordingStatus("recording");
       secondsRef.current = 0;
       setSeconds(0);
       setOverlay("record");
     } catch {
-      setLastError("无法访问麦克风，请在浏览器设置中开启权限，或改用粘贴转写稿。");
+      streamRef.current?.getTracks().forEach(t=>t.stop());
+      setLastError("未获得麦克风权限。可以上传录音或粘贴文字。");
       setOverlay("mic-error");
-    }
+    } finally {setWaiting(false)}
   }
 
-  function cancelRecording() {
-    stoppingRef.current = true;
-    recorder?.stop();
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    speechRecognitionRef.current?.abort();
-    speechRecognitionRef.current = null;
-    setRecorder(null);
-    setOverlay("none");
-  }
+
 
   function togglePause() {
     if (!recorder) return;
     if (recordingStatus === "recording") {
       recorder.pause();
+      elapsed.current+=performance.now()-started.current;started.current=0;
+      pausedOnce.current=true;setInterimDisplay("");
       setRecordingStatus("paused");
     } else {
-      recorder.resume();
+      recorder.resume();started.current=performance.now();
       setRecordingStatus("recording");
     }
   }
 
   function addMark() {
-    const time = secondsRef.current;
+    if(recorder?.state!=="recording")return;
+    const time=Math.floor(totalSeconds());
     const label = `标记 ${marks.length + 1}`;
     const newMark: Mark = {
       id: `mark_${Date.now()}`,
@@ -269,8 +316,10 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   }
 
   function finishRecording() {
-    if (!recorder) return;
+    if(!recorder || recorder.state==="inactive")return;
+    secondsRef.current=totalSeconds();
     recorder.stop();
+    recorder.stream.getTracks().forEach(track=>track.stop());
   }
 
   async function finishRecordingWithSpeechRecognition(blob: Blob, duration: number) {
@@ -280,7 +329,8 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
     // Try browser ASR first
     const audioName = recordingFileName(blob.type);
-    if (sr) {
+    retryAudioRef.current={blob,source:"recording",duration,audioName};
+    if (sr && !pausedOnce.current) {
       try {
         const browserText = await sr.stop();
         if (browserText && browserText.trim().length > 0) {
@@ -319,7 +369,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       return;
     }
 
-    setOverlay("transcribing");
+    setStage("正在转写音频");setOverlay("transcribing");
     setLastError("");
     setTranscribeErrorMode("retry");
     retryAudioRef.current = { blob, source, duration, audioName };
@@ -369,20 +419,20 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   }
 
   function handleUploadFile(file: File | null) {
-    setUploadError("");
+    setUploadError("");setAudioDuration(undefined);setAllowShortAudio(false);
     if (!file) {
       setUploadFile(null);
       return;
     }
     const allowed = ["mp3", "wav", "m4a", "webm", "mp4", "ogg", "aac"];
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-    if (!allowed.includes(ext)) {
+    if (!allowed.includes(ext)&&!file.type.startsWith("audio/")) {
       setUploadError("仅支持 mp3 / wav / m4a / webm / mp4 / ogg / aac 格式。");
       setUploadFile(null);
       return;
     }
     if (file.size > MAX_AUDIO_BYTES) {
-      setUploadError(`音频文件 ${formatBytes(file.size)}，超过当前转写上限 ${formatBytes(MAX_AUDIO_BYTES)}。请压缩、裁剪后再上传，或改用粘贴转写稿。`);
+      setUploadError(`音频文件 ${formatBytes(file.size)}，超过当前转写上限 ${formatBytes(MAX_AUDIO_BYTES)}。请压缩、裁剪后再上传，或改用粘贴文字。`);
       setUploadFile(null);
       return;
     }
@@ -394,7 +444,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       setUploadError("请先选择音频文件。");
       return;
     }
-    await transcribeAudio(uploadFile, "upload", undefined, uploadFile.name);
+    await transcribeAudio(uploadFile, "upload", audioDuration, uploadFile.name);
   }
 
   async function submitPaste(force = false) {
@@ -405,7 +455,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       return;
     }
     if (text.length > 8000) {
-      setPasteError("文本过长，MVP 阶段建议控制在 8000 字以内。");
+      setPasteError("已超出 "+(text.length-8000)+" 字，请缩短后再试。");
       return;
     }
     if (text.length < 20 && !force && !allowShortPaste) {
@@ -419,106 +469,53 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
     await analyzeAndSave(draft, text);
   }
 
-  function handleImageFiles(files: FileList | null) {
-    setImageError("");
-    setImageDebugInfo("");
-    setImageText("");
-    if (!files || files.length === 0) {
-      return;
-    }
-    const allowed = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
-    const newFiles: File[] = [];
-    const newPreviews: string[] = [];
-    let hasError = false;
-
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      if (!allowed.includes(file.type)) {
-        setImageError("仅支持 PNG / JPG / WebP 格式的图片。");
-        hasError = true;
-        break;
-      }
-      if (file.size > 10 * 1024 * 1024) {
-        setImageError("单张图片大小不能超过 10MB。");
-        hasError = true;
-        break;
-      }
-      if (imageFiles.length + newFiles.length >= 9) {
-        setImageError("最多同时上传 9 张图片。");
-        hasError = true;
-        break;
-      }
-      newFiles.push(file);
-    }
-
-    if (hasError) return;
-
-    // Generate previews
-    let loaded = 0;
-    for (const file of newFiles) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        setImagePreviews((prev) => [...prev, e.target?.result as string]);
-        loaded++;
-      };
-      reader.readAsDataURL(file);
-    }
-    setImageFiles((prev) => [...prev, ...newFiles]);
-  }
-
-  function removeImageFile(index: number) {
-    setImageFiles((prev) => prev.filter((_, i) => i !== index));
-    setImagePreviews((prev) => prev.filter((_, i) => i !== index));
-  }
-
-  async function submitImage() {
-    if (imageFiles.length === 0 || imagePreviews.length === 0) {
-      setImageError("请先选择图片。");
-      return;
-    }
-    setOverlay("understanding-image");
-    setLastError("");
-    try {
-      const results: VisionExtractionResponse[] = [];
-      for (let index = 0; index < imagePreviews.length; index++) {
-        const response = await fetch(apiPath("/api/vision/extract-text"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            imageBase64: imagePreviews[index],
-            mimeType: imageFiles[index]?.type,
-            filename: imageFiles[index]?.name
-          })
+  async function handleImageFiles(files:FileList|null) {
+    if(!files?.length||photoBusy)return;
+    setPhotoBusy(true);
+    const valid:File[]=[], errors:string[]=[], previews:string[]=[];
+    for(const f of Array.from(files)){
+      if(!/^image\/(png|jpe?g|webp)$/.test(f.type)){errors.push(f.name+" 格式不支持");continue}
+      if(f.size>10*1024*1024){errors.push(f.name+" 超过 10 MiB");continue}
+      if(imageFiles.length+valid.length>=9){errors.push(f.name+" 超过 9 张上限");continue}
+      try{
+        const url=await new Promise<string>((resolve,reject)=>{
+          const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=reject;r.readAsDataURL(f);
         });
-        if (!response.ok) throw new Error("image understand failed");
-        results.push((await response.json()) as VisionExtractionResponse);
-      }
-
-      const mergedText = results
-        .map((result, index) => {
-          const text = result.extractedText.trim();
-          if (!text) return "";
-          return imagePreviews.length > 1 ? `【图片 ${index + 1}】\n${text}` : text;
-        })
-        .filter(Boolean)
-        .join("\n\n");
-      const fallbackUsed = results.some((result) => result.meta.fallbackUsed);
-      const providers = Array.from(new Set(results.map((result) => result.meta.provider))).join(", ");
-      const models = Array.from(new Set(results.map((result) => result.meta.model).filter(Boolean))).join(", ");
-      const debugInfo = `Vision: ${providers}${models ? ` · ${models}` : ""} · fallback=${fallbackUsed ? "yes" : "no"} · ${mergedText.length}字`;
-      setImageDebugInfo(debugInfo);
-      setImageText(mergedText);
-      setImageError(
-        fallbackUsed || !mergedText.trim()
-          ? "未能稳定识别图片文字，请手动补充或粘贴。"
-          : ""
-      );
-      setOverlay("image-text");
-    } catch {
-      setImageDebugInfo("Vision: failed · fallback=yes");
-      setImageError("图片识别失败，请把图片里的文字粘贴到下方，我会继续生成任务。");
-      setOverlay("image-text");
+        const image=new window.Image();image.src=url;await image.decode();
+        valid.push(f);previews.push(url);
+      }catch{errors.push(f.name+" 无法读取")}
     }
+    setImageFiles(prev=>[...prev,...valid]);setImagePreviews(prev=>[...prev,...previews]);
+    if(valid.length)setPhotoChanged(true);
+    setImageError(errors.join("。"));setPhotoBusy(false);
+  }
+  function removeImageFile(index:number) {
+    setImageFiles(prev=>prev.filter((_,i)=>i!==index));
+    setImagePreviews(prev=>prev.filter((_,i)=>i!==index));setPhotoChanged(true);
+  }
+  async function submitImage(){
+    if(!imageFiles.length||photoBusy)return;
+    if(imageText&&!window.confirm("重新识别会替换当前核对文字。继续吗？"))return;
+    setOverlay("understanding-image");setImageError("");
+    const parts:string[]=[],errors:string[]=[];let mock=false;
+    for(const [i,url] of imagePreviews.entries()){
+      setStage("正在识别第 "+(i+1)+" / "+imageFiles.length+" 张");
+      try{
+        const file=imageFiles[i];
+        const r=await fetch(apiPath("/api/vision/extract-text"),{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({imageBase64:url,mimeType:file.type,filename:file.name})
+        });
+        if(!r.ok)throw Error();
+        const data:VisionExtractionResponse=await r.json();
+        if(!data.extractedText?.trim())throw Error();
+        mock ||= data.meta?.provider==="mock"||!!data.meta?.fallbackUsed;
+        parts.push("【图片 "+(i+1)+"】\n"+data.extractedText.trim());
+      }catch{errors.push("第 "+(i+1)+" 张未能识别，请手动补充。")}
+    }
+    setImageDebugInfo(mock?"示例结果 · 请核对后再使用":"");
+    if(parts.length){setImageText(parts.join("\n\n"));setPhotoChanged(false)}
+    setImageError(errors.join(" "));setOverlay("image-text");
   }
 
   async function submitImageText(force = false) {
@@ -529,7 +526,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       return;
     }
     if (text.length > 8000) {
-      setImageError("文本过长，MVP 阶段建议控制在 8000 字以内。");
+      setImageError("已超出 "+(text.length-8000)+" 字，请缩短后再试。");
       return;
     }
     if (text.length < 20 && !force) {
@@ -547,8 +544,12 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   }
 
   async function analyzeAndSave(draft = transcript, text = confirmedText) {
-    if (!draft || !text.trim()) return;
-    setOverlay("analyzing");
+    if (!draft || !text.trim()||locked.current) return;
+    if((draft.source==="recording"||draft.source==="upload")&&text.trim().length<20&&!allowShortAudio){
+      setAllowShortAudio(true);setLastError("内容较短，可以补充文字或再次确认生成。");return;
+    }
+    if(text.trim().length>8000){setLastError("已超出 "+(text.trim().length-8000)+" 字");return}
+    locked.current=true;setStage("正在生成候选任务");setOverlay("analyzing");
     setLastError("");
     try {
       const analysisResponse = await fetch(apiPath("/api/analyze"), {
@@ -558,6 +559,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       });
       if (!analysisResponse.ok) throw new Error("analyze failed");
       const analysis = (await analysisResponse.json()) as AnalyzeResult;
+      setStage("正在保存记录");
       const saveResponse = await fetch(apiPath("/api/records"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -568,7 +570,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
           audioName: draft.audioName,
           audioDuration: draft.duration,
           analysis,
-          marks: marks.length > 0 ? marks : undefined
+          marks: draft.source==="recording" && marks.length ? marks : undefined
         })
       });
       if (!saveResponse.ok) throw new Error("save failed");
@@ -579,11 +581,11 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
         router.refresh();
         return;
       }
-      router.push(`/result/${record.id}`);
+      router.push(`/result/${record.id}?tab=tasks`);
     } catch {
       setLastError("任务计划生成失败，请稍后重试。");
       setOverlay("ai-error");
-    }
+    } finally {locked.current=false}
   }
 
   async function addManualTask() {
@@ -624,90 +626,41 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
     setDeletingRecent(true);
     try {
       for (const id of selectedRecentVisibleIds) {
-        await fetch(apiPath(`/api/records/${id}`), { method: "DELETE" });
+        const r=await fetch(apiPath(`/api/records/${id}`),{method:"DELETE"});if(!r.ok)throw Error();
       }
       setRecordItems((items) => items.filter((record) => !selectedRecentVisibleIds.includes(record.id)));
       setSelectedRecentIds([]);
       setSelectingRecent(false);
       setDeleteRecentOpen(false);
       router.refresh();
-    } finally {
+    } catch {router.refresh();window.alert('删除未完成，请重新核对记录。')} finally {
       setDeletingRecent(false);
     }
   }
 
   return (
     <>
-      <div className="safe-scroll px-5 pb-3">
-        <header className="relative mb-5 overflow-hidden px-0 pb-4 pt-2">
-          <div className="mb-5 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-light">
-                <SheepVisual variant="mascot" size="sm" decorative />
-              </div>
-              <div>
-                <h1 className="text-base font-bold tracking-tight text-ink">听到了咩</h1>
-                <p className="text-[10px] text-muted">AI 语音任务助手</p>
-              </div>
-            </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-2 text-brand">
-              <CheckCircle2 size={16} />
-            </div>
-          </div>
-          <h2 className="text-[22px] font-bold leading-tight text-ink">下午好，Jamie</h2>
-          <p className="mt-1 text-sm leading-6 text-muted">
-            让每一句交代，都落成清晰行动
-          </p>
+      <main className="safe-scroll px-5" inert={overlay!=="none"}>
+        <header className="home-head">
+          <div className="brandname"><SheepVisual size="sm" decorative motion="none"/>听到了咩</div>
+          <button onClick={()=>router.push("/tasks?filter=todo")}>待办 · {recordItems.flatMap(item=>item.tasks).filter(t=>t.status!=="done").length} ›</button>
         </header>
-
-        <div className="mb-6 flex flex-col items-center py-5">
-          <div className="relative mb-4 flex items-center justify-center">
-            <div className="absolute h-[122px] w-[122px] rounded-full bg-brand opacity-20 shadow-record" />
-            <div className="absolute h-[102px] w-[102px] rounded-full bg-brand opacity-10" />
-          <button
-            onClick={startRecording}
-              className="relative flex h-[82px] w-[82px] items-center justify-center rounded-full bg-gradient-to-br from-[#8B7FF8] to-brand text-white shadow-record transition active:scale-95"
-            aria-label="开始录音"
-          >
-              <Mic size={30} strokeWidth={1.8} />
-          </button>
-          </div>
-          <div className="text-center text-sm font-semibold text-ink">
-            点击开始录音
-          </div>
-          <div className="mt-0.5 text-center text-xs text-muted">
-            记录口头交代，自动拆解任务
-          </div>
-        </div>
-
-        <div className="mb-6 grid grid-cols-3 justify-center gap-3">
-          <button
-            onClick={() => setOverlay("upload")}
-            className="flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-white px-4 py-3 text-xs font-semibold text-ink-2 shadow-card active:scale-[0.99]"
-          >
-            <Upload size={16} />
-            上传音频
-          </button>
-          <button
-            onClick={() => setOverlay("paste")}
-            className="flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-white px-4 py-3 text-xs font-semibold text-ink-2 shadow-card active:scale-[0.99]"
-          >
-            <FileText size={16} />
-            粘贴转写稿
-          </button>
-          <button
-            onClick={() => setOverlay("image")}
-            className="flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-white px-4 py-3 text-xs font-semibold text-ink-2 shadow-card active:scale-[0.99]"
-          >
-            <Image size={16} />
-            识别图片
-          </button>
-        </div>
-
-        <PwaInstallPrompt />
-
+        <div className="home-grid">
+          <section className="capture">
+            <SheepVisual decorative motion="none" className="mascot" />
+            <h1>有什么要记下来？</h1>
+            <button className="record" aria-label="开始录音" onClick={startRecording} disabled={waiting}><Mic size={32}/></button>
+            <div className="caption" role="status">{waiting?"等待麦克风授权…":"开始录音"}</div>
+            <p>结束后可以先改文字，再生成待办</p>
+            <div className="secondary">
+              <button onClick={()=>setOverlay("upload")}><FileAudio size={23}/>上传音频</button>
+              <button onClick={()=>setOverlay("paste")}><FileText size={23}/>粘贴文字</button>
+              <button onClick={()=>setOverlay("image")}><Image size={23}/>识别图片</button>
+            </div>
+          </section>
+          <section className="recent">
         <SectionTitle
-          title="最近分析"
+          title="最近记录"
           action={
             <div className="flex items-center gap-3">
               {recentRecords.length > 0 && (
@@ -721,7 +674,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
                   {selectingRecent ? "完成" : "管理"}
                 </button>
               )}
-              <button onClick={() => router.push("/tasks")} className="text-xs font-semibold text-neutral-400">
+              <button onClick={()=>router.push("/history")}>
                 查看全部 ›
               </button>
             </div>
@@ -750,100 +703,34 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
               />
             ))
           ) : (
-            <EmptyState title="还没有历史记录" description="先从一次录音开始，生成的候选任务会出现在这里。" />
+            <p className="recent-empty">录完第一段，这里会留下原话和整理结果。</p>
           )}
         </div>
-      </div>
+          <PwaInstallPrompt />
+          </section>
+        </div>
+        <p className="privacy">转写与分析可能调用外部模型，记录保存在服务端。请勿提交敏感信息。</p>
+      </main>
 
-      {overlay === "record" && (
-        <FullOverlay dark>
-          <div className="flex min-h-0 flex-1 flex-col px-6 safe-bottom-pad">
-            <div className="py-4 text-center">
-              <div className="flex items-center justify-center gap-2">
-                <span className={`status-dot ${recordingStatus === "recording" ? "status-dot-recording" : "status-dot-paused"}`} />
-                <div className="text-[11px] font-bold uppercase tracking-[2px] text-white/40">
-                  {recordingStatus === "paused" ? "已暂停" : "录音中"}
-                </div>
-              </div>
-              <div className="mt-2 text-[56px] font-black tracking-[-3px] text-white timer-display">{formatTimer(seconds)}</div>
+      {overlay==="record" && (
+        <div className="mobile-overlay" role="dialog" aria-modal="true" aria-label="录音">
+          <section className="record-state">
+            <SheepVisual size="sm" decorative motion="none"/>
+            <span className={recordingStatus==="paused"?"":"live"}>{recordingStatus==="paused"?"已暂停":"录音中"}</span>
+            <div className="clock">{formatTimer(seconds)}</div>
+            {meter.length>0&&<div className="wave" aria-hidden="true">{meter.map((v,i)=><i key={i} style={{height:v}} className={marks.some(m=>Math.round((seconds-m.time)*10)===meter.length-i-1)?"flag":""}/>)}</div>}
+            <p>{seconds>=MAX_RECORDING_SECONDS-30?"即将或已经达到时长上限，请及时结束录音。":"上限 8 分钟、4 MiB，结束后核对文字。"}</p>
+            <div>{interimDisplay||(recordingStatus==="paused"?"已暂停":pausedOnce.current?"结束后统一转写":"等待语音输入，结束后可核对")}</div>
+            <div>{marks.map(m=><button className="mark" key={m.id} aria-label={"删除标记 "+formatTimer(m.time)} onClick={()=>removeMark(m.id)}>{formatTimer(m.time)} ×</button>)}</div>
+            <div className="controls">
+              {leave?<><button onClick={()=>setLeave(false)}>继续录制</button><button className="finish" onClick={finishRecording}>结束录音</button></>:<>
+              <button onClick={togglePause}>{recordingStatus==="paused"?<><Play/>继续</>:<><Pause/>暂停</>}</button>
+              <button className="finish" onClick={finishRecording}><Square size={21} fill="currentColor"/>结束</button>
+              <button disabled={recordingStatus==="paused"} onClick={addMark}><Flag/>标记</button></>}
             </div>
-            <div className="flex h-24 items-center justify-center gap-1 text-white">
-              {Array.from({ length: 32 }).map((_, index) => (
-                <span
-                  key={index}
-                  className="wave-bar-enhanced"
-                  style={{ animationDelay: `${(index % 8) * -0.15}s` }}
-                />
-              ))}
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-white/[0.08] p-4 text-[13px] leading-7 text-white/70">
-              正在记录口头交代。建议控制在 {formatDurationLimit()} 内；结束后会先转成文字，你可以检查并修改，再生成候选任务。
-            </div>
-            {browserAsrRef.current && (
-              <div className="mt-3 rounded-2xl border border-white/10 bg-white/[0.05] p-4">
-                <div className="mb-1.5 flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-400" />
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-                    {interimDisplay ? "实时识别中" : "等待语音输入..."}
-                  </span>
-                </div>
-                <div className="min-h-[40px] text-[13px] leading-6 text-white/60">
-                  {interimDisplay || (recordingStatus === "recording" ? "（说话后会在此显示识别文字）" : "（已暂停）")}
-                </div>
-              </div>
-            )}
-            <div className="flex-1" />
-            {marks.length > 0 && (
-              <div className="mb-4 max-h-32 overflow-y-auto rounded-2xl border border-white/10 bg-white/[0.05] p-3">
-                <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-white/50">
-                  已标记 {marks.length} 个重点
-                </div>
-                <div className="space-y-1.5">
-                  {marks.map((mark) => (
-                    <div key={mark.id} className="flex items-center justify-between text-[12px] text-white/70">
-                      <span>📍 {mark.label} · {formatTimer(mark.time)}</span>
-                      <button onClick={() => removeMark(mark.id)} className="text-white/40 hover:text-white/70">
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="flex items-center justify-center gap-4">
-              <button
-                onClick={togglePause}
-                className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 text-white"
-                aria-label={recordingStatus === "recording" ? "暂停" : "继续"}
-              >
-                {recordingStatus === "recording" ? <Pause size={18} /> : <Play size={18} />}
-              </button>
-              <button
-                onClick={addMark}
-                className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 text-white"
-                aria-label="标记重点"
-              >
-                📍
-              </button>
-              <button
-                onClick={finishRecording}
-                className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-ink"
-                aria-label="结束录音"
-              >
-                <Square size={22} fill="currentColor" />
-              </button>
-              <button
-                onClick={cancelRecording}
-                className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 text-white"
-                aria-label="取消"
-              >
-                <X size={18} />
-              </button>
-            </div>
-          </div>
-        </FullOverlay>
+          </section>
+        </div>
       )}
-
       {overlay === "upload" && (
         <FullOverlay>
           <PanelHeader title="上传音频" subtitle="支持 mp3 / wav / m4a / webm / mp4 / ogg / aac 格式" onClose={() => setOverlay("none")} />
@@ -856,12 +743,12 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
                 onChange={(event) => handleUploadFile(event.target.files?.[0] ?? null)}
               />
               <FileAudio className="mx-auto mb-2 text-neutral-400" size={42} />
-              <p className="text-sm font-semibold text-muted">选择或拖拽音频文件</p>
+              <p className="text-sm font-semibold text-muted">选择音频文件</p>
               <p className="mt-1 text-[11px] text-neutral-400">单个音频不超过 {formatBytes(MAX_AUDIO_BYTES)}，失败时可粘贴文字</p>
             </label>
             {uploadFile && (
               <div className="mt-4 rounded-2xl border border-brand-light bg-brand-light/45 p-4">
-                <div className="text-sm font-semibold">{uploadFile.name}</div>
+                <div>{uploadFile.name} {audioDuration!=null?formatDuration(Math.round(audioDuration)):""}</div>
                 <div className="mt-1 text-xs text-neutral-400">{formatBytes(uploadFile.size)}</div>
               </div>
             )}
@@ -881,7 +768,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
       {overlay === "paste" && (
         <FullOverlay>
-          <PanelHeader title="粘贴转写稿" subtitle="粘贴微信转文字、会议转写稿或口头交代内容" onClose={() => setOverlay("none")} />
+          <PanelHeader title="粘贴文字" subtitle="粘贴微信转文字、会议转写稿或口头交代内容" onClose={() => setOverlay("none")} />
           <div className="px-6">
             <textarea
               value={pasteText}
@@ -893,7 +780,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
               className="h-[210px] w-full resize-none rounded-2xl border border-line bg-white p-3.5 text-sm leading-7 outline-none transition focus:border-brand"
               placeholder="在这里粘贴或输入内容..."
             />
-            <div className="mt-1.5 text-[11px] text-neutral-400">建议 20-8000 字，过短可能无法完整分析</div>
+            <div className="text-sm text-muted">{pasteText.trim().length} / 8000 字</div>
             {pasteError && <div className="mt-2 text-xs font-semibold leading-5 text-ink">{pasteError}</div>}
           </div>
           <div className="mt-3 flex gap-2 px-6">
@@ -927,7 +814,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
               onClick={() => submitPaste(allowShortPaste)}
               className="flex-1 rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white shadow-btn transition active:scale-[0.99]"
             >
-              确认并生成候选任务
+              生成候选任务
             </button>
           </div>
         </FullOverlay>
@@ -943,10 +830,10 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
                 accept=".png,.jpg,.jpeg,.webp,image/*"
                 multiple
                 className="hidden"
-                onChange={(event) => handleImageFiles(event.target.files)}
+                disabled={photoBusy} onChange={e=>{void handleImageFiles(e.currentTarget.files);e.currentTarget.value=""}}
               />
               <Image className="mx-auto mb-2 text-neutral-400" size={42} />
-              <p className="text-sm font-semibold text-muted">选择或拖拽图片</p>
+              <p className="text-sm font-semibold text-muted">选择或继续添加图片</p>
               <p className="mt-1 text-[11px] text-neutral-400">支持多选，最多 9 张，PNG / JPG / WebP</p>
             </label>
             <label className="mt-2 inline-flex min-h-10 cursor-pointer items-center justify-center rounded-full border border-line bg-white px-4 text-xs font-bold text-muted transition active:bg-surface-2">
@@ -956,7 +843,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
                 accept="image/*"
                 capture="environment"
                 className="hidden"
-                onChange={(event) => handleImageFiles(event.target.files)}
+                disabled={photoBusy} onChange={e=>{void handleImageFiles(e.currentTarget.files);e.currentTarget.value=""}}
               />
             </label>
             {imagePreviews.length > 0 && (
@@ -969,30 +856,29 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
                       className="h-24 w-full rounded-xl object-cover"
                     />
                     <button
-                      onClick={() => removeImageFile(index)}
+                      aria-label={"删除第 "+(index+1)+" 张图片"} onClick={() => removeImageFile(index)}
                       className="absolute -right-1 -top-1 flex !h-5 !min-h-5 !w-5 !min-w-5 items-center justify-center rounded-full bg-red-500 p-0 text-white"
                     >
                       <X size={12} />
                     </button>
                     <div className="mt-1 truncate text-[10px] text-neutral-400">
-                      {imageFiles[index]?.name}
+                      {index+1}. {imageFiles[index]?.name}
                     </div>
                   </div>
                 ))}
               </div>
             )}
             {imageError && <p className="mt-3 text-xs font-semibold text-ink">{imageError}</p>}
+            {imageText&&<button className="text-brand" onClick={()=>setOverlay("image-text")}>{photoChanged?"图片有变动，已保留原文字 · ":""}继续核对文字</button>}
           </div>
           <div className="flex-1" />
           <div className="safe-bottom-pad flex gap-2 px-6">
-            <button onClick={() => { setOverlay("none"); setImageFiles([]); setImagePreviews([]); }} className="rounded-xl px-4 py-3 text-sm font-semibold text-muted transition active:bg-surface-2">
+            <button onClick={()=>setOverlay("none")} className="px-4">
               取消
             </button>
             <button
-              onClick={submitImage}
-              className="flex-1 rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white shadow-btn transition active:scale-[0.99]"
-            >
-              识别 {imageFiles.length > 0 ? `(${imageFiles.length} 张)` : ""}并生成候选任务
+              onClick={submitImage} disabled={!imageFiles.length||photoBusy} className="bg-brand text-white px-3">
+              {photoBusy?"正在读取…":"识别 "+imageFiles.length+" 张图片"}
             </button>
           </div>
         </FullOverlay>
@@ -1002,7 +888,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
         <FullOverlay>
           <PanelHeader
             title="确认图片文字"
-            subtitle="已先用 MiMo 识别图片内容，你可以检查后继续生成候选任务"
+              subtitle="按图号核对，删除重复句并补充遗漏"
             onClose={() => setOverlay("none")}
           />
           <div className="space-y-3 px-6">
@@ -1020,12 +906,12 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
             )}
             <textarea
               value={imageText}
-              onChange={(event) => setImageText(event.target.value)}
+              onChange={e=>{setImageText(e.target.value);setImageError("")}}
               placeholder="把截图里的聊天记录、会议纪要或口头交代文字粘贴到这里..."
               className="h-[300px] w-full resize-none rounded-2xl border border-line bg-white p-4 text-[13px] leading-7 outline-none transition focus:border-brand"
             />
             {imageError && <p className="text-xs font-semibold leading-5 text-ink">{imageError}</p>}
-            {process.env.NODE_ENV === "development" && imageDebugInfo && (
+            {imageDebugInfo && (
               <p className="rounded-xl bg-surface-2 px-3 py-2 text-[11px] font-semibold leading-5 text-muted">
                 {imageDebugInfo}
               </p>
@@ -1040,7 +926,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
               返回图片
             </button>
             <button
-              onClick={() => submitImageText(imageText.trim().length < 20 && !!imageError)}
+              onClick={()=>submitImageText(imageError.startsWith("内容较短"))}
               className="flex-1 rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white shadow-btn transition active:scale-[0.99]"
             >
               用文字生成候选任务
@@ -1050,11 +936,11 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       )}
 
       {overlay === "transcribing" && (
-        <ProcessingOverlay title="正在把录音转成文字..." subtitle="稍等一下，我在认真听" steps={TRANSCRIBE_STEPS} activeStep={processStep} />
+        <ProcessingOverlay title={stage}/>
       )}
 
       {overlay === "understanding-image" && (
-        <ProcessingOverlay title="正在识别图片内容..." subtitle="先提取文字，再交给 MiMo 生成计划" steps={IMAGE_STEPS} activeStep={processStep} />
+        <ProcessingOverlay title={stage}/>
       )}
 
       {overlay === "confirm" && transcript && (
@@ -1066,27 +952,23 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
             </span>
             {transcript.duration && (
               <span className="rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-muted">
-                {formatDuration(transcript.duration)}
+                {formatDuration(Math.round(transcript.duration))}
               </span>
             )}
-            {process.env.NODE_ENV === "development" && transcript.asrMeta && (
-              <span className="rounded-full border border-line bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-muted">
-                {transcript.asrMeta.provider}
-                {transcript.asrMeta.fallbackUsed ? " · Fallback" : ""}
-              </span>
-            )}
+            {(transcript.asrMeta?.fallbackUsed||transcript.asrMeta?.provider==="mock")&&<span className="mark">示例结果</span>}
           </div>
           <div className="px-6">
             <textarea
               value={confirmedText}
-              onChange={(event) => setConfirmedText(event.target.value)}
+              onChange={(event) => {setConfirmedText(event.target.value);setAllowShortAudio(false);setLastError("")}}
               className="h-[260px] w-full resize-none rounded-2xl border border-line bg-white p-3.5 text-[13px] leading-7 outline-none transition focus:border-brand"
             />
+            {lastError&&<p role="alert">{lastError}</p>}
           </div>
           <div className="flex-1" />
           <div className="safe-bottom-pad space-y-2 px-6">
-            <button onClick={() => analyzeAndSave()} className="w-full rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white shadow-btn transition active:scale-[0.99]">
-              确认并生成候选任务
+            <button disabled={!confirmedText.trim()} onClick={() => analyzeAndSave()} className="w-full rounded-xl bg-brand px-4 py-3 text-sm font-bold text-white shadow-btn transition active:scale-[0.99]">
+              生成候选任务
             </button>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -1107,19 +989,18 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       )}
 
       {overlay === "analyzing" && (
-        <ProcessingOverlay title="正在帮你拆解候选任务..." subtitle="马上就好" steps={ANALYZE_STEPS} activeStep={processStep} />
+        <ProcessingOverlay title={stage}/>
       )}
 
       {overlay === "mic-error" && (
-        <ErrorOverlay
-          title="无法访问麦克风"
-          description={lastError || "请在浏览器设置中开启麦克风权限，或改用粘贴转写稿。"}
-          primaryLabel="重新授权"
-          onPrimary={startRecording}
-          secondaryLabel="粘贴转写稿"
-          onSecondary={() => setOverlay("paste")}
-          icon="mic"
-        />
+        <FullOverlay>
+          <PanelHeader title="无法访问麦克风" subtitle={lastError} onClose={()=>setOverlay("none")}/>
+          <div className="p-6 grid gap-4">
+            <button className="bg-brand text-white" disabled={waiting} onClick={startRecording}>{waiting?"等待授权…":"重新授权"}</button>
+            <button onClick={()=>setOverlay("paste")}>粘贴文字</button>
+            <button onClick={()=>setOverlay("upload")}>上传音频</button>
+          </div>
+        </FullOverlay>
       )}
 
       {overlay === "short-recording" && (
@@ -1154,7 +1035,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
             const retry = retryAudioRef.current;
             if (retry) void transcribeAudio(retry.blob, retry.source, retry.duration, retry.audioName);
           }}
-          secondaryLabel="粘贴转写稿"
+          secondaryLabel="粘贴文字"
           onSecondary={() => setOverlay("paste")}
           icon="fail"
         />
@@ -1197,12 +1078,8 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   );
 }
 
-function FullOverlay({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
-  return (
-    <div className={`mobile-overlay absolute inset-0 z-30 flex flex-col overflow-hidden rounded-[30px] ${dark ? "bg-gradient-to-br from-ink to-[#322b66] text-white" : "bg-paper text-ink"}`}>
-      {children}
-    </div>
-  );
+function FullOverlay({children}:{children:React.ReactNode}){
+  return <div className="mobile-overlay" role="dialog" aria-modal="true" tabIndex={-1}><div className="panel">{children}</div></div>
 }
 
 function PanelHeader({ title, subtitle, onClose }: { title: string; subtitle?: string; onClose: () => void }) {
@@ -1215,46 +1092,8 @@ function PanelHeader({ title, subtitle, onClose }: { title: string; subtitle?: s
   );
 }
 
-function ProcessingOverlay({
-  title,
-  subtitle,
-  steps,
-  activeStep
-}: {
-  title: string;
-  subtitle: string;
-  steps: string[];
-  activeStep: number;
-}) {
-  return (
-    <FullOverlay>
-      <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
-        <SheepVisual variant="thinking" size="lg" className="mb-6 processing-dot" motion="thinking" />
-        <div className="text-base font-bold">{title}</div>
-        <div className="mb-6 mt-2 text-[13px] text-muted">{subtitle}</div>
-        <div className="mb-4 w-full max-w-[280px] overflow-hidden rounded-full bg-surface-2">
-          <div className="processing-bar" style={{ width: `${((activeStep + 1) / steps.length) * 100}%` }} />
-        </div>
-        <div className="w-full max-w-[280px] space-y-2">
-          {steps.map((step, index) => (
-            <div
-              key={step}
-              className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2 text-[13px] transition ${
-                index === activeStep
-                  ? "bg-brand font-semibold text-white shadow-btn"
-                  : index < activeStep
-                    ? "bg-brand-light/70 text-muted line-through"
-                    : "bg-white text-neutral-400 shadow-card"
-              }`}
-            >
-              <span className={`h-2 w-2 rounded-full ${index === activeStep ? "bg-white" : "bg-neutral-400"}`} />
-              {step}
-            </div>
-          ))}
-        </div>
-      </div>
-    </FullOverlay>
-  );
+function ProcessingOverlay({title}:{title:string}){
+  return <FullOverlay><div className="m-auto p-8" role="status">{title}…</div></FullOverlay>
 }
 
 function ErrorOverlay({
@@ -1320,10 +1159,10 @@ function recordingFileName(mimeType?: string) {
 
 function audioLimitMessage(blob: Blob, duration?: number) {
   if (blob.size > MAX_AUDIO_BYTES) {
-    return `音频文件 ${formatBytes(blob.size)}，超过当前转写上限 ${formatBytes(MAX_AUDIO_BYTES)}。请缩短录音、压缩音频，或改用粘贴转写稿。`;
+    return `音频文件 ${formatBytes(blob.size)}，超过当前转写上限 ${formatBytes(MAX_AUDIO_BYTES)}。请缩短录音、压缩音频，或改用粘贴文字。`;
   }
   if (duration && duration > MAX_RECORDING_SECONDS) {
-    return `录音时长 ${formatDuration(duration)}，超过当前建议上限 ${formatDurationLimit()}。请分段录音，或改用粘贴转写稿。`;
+    return `录音时长 ${formatDuration(duration)}，超过当前建议上限 ${formatDurationLimit()}。请分段录音，或改用粘贴文字。`;
   }
   return "";
 }

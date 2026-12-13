@@ -78,11 +78,7 @@ export function createSpeechRecognition(options?: {
   let finalText = "";
   let interimText = "";
   let resolvePromise: ((text: string) => void) | null = null;
-  let rejectPromise: ((err: Error) => void) | null = null;
-  const resultPromise = new Promise<string>((resolve, reject) => {
-    resolvePromise = resolve;
-    rejectPromise = reject;
-  });
+  const resultPromise = new Promise<string>((resolve) => { resolvePromise = resolve; });
 
   recognition.onresult = (event: SpeechRecognitionEvent) => {
     interimText = "";
@@ -105,7 +101,7 @@ export function createSpeechRecognition(options?: {
       return;
     }
     console.warn("[ASR] SpeechRecognition error:", event.error);
-    rejectPromise?.(new Error(`SpeechRecognition error: ${event.error}`));
+    resolvePromise?.("");
   };
 
   recognition.onend = () => {
@@ -120,19 +116,10 @@ export function createSpeechRecognition(options?: {
         // Already started, ignore
       }
     },
-    stop: () => {
-      return new Promise<string>((resolve) => {
-        const originalResolve = resolvePromise;
-        resolvePromise = (text) => {
-          originalResolve?.(text);
-          resolve(text);
-        };
-        try {
-          recognition.stop();
-        } catch {
-          resolve(finalText || interimText || "");
-        }
-      });
+    stop: async () => {
+      try { recognition.stop(); } catch { return finalText || interimText || ""; }
+      const timeout = window.setTimeout(() => { recognition.abort(); resolvePromise?.(""); }, 2500);
+      try { return await resultPromise; } finally { clearTimeout(timeout); }
     },
     abort: () => {
       try {

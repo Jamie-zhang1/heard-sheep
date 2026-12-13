@@ -64,7 +64,8 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
 
   const tasks = useMemo(() => records.flatMap((record) => record.tasks), [records]);
   const done = tasks.filter((task) => task.status === "done").length;
-  const totalMinutes = Math.round(records.reduce((sum, record) => sum + (record.audioDuration ?? 0), 0) / 60);
+  const recordings=records.filter(r=>r.source==="recording");
+  const totalMinutes=Math.round(recordings.reduce((n,r)=>n+(r.audioDuration||0),0)/60);
   const usagePercent = Math.min(100, Math.round((totalMinutes / 100) * 100));
   const completedRate = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
   const activeDays = records.length
@@ -116,10 +117,10 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
   function exportData(type: "markdown" | "json") {
     if (type === "json") {
       downloadFile("heard-sheep-records.json", JSON.stringify(records, null, 2), "application/json");
-      showToast("已导出为 JSON");
+      showToast("已请求下载 JSON");
     } else {
       downloadFile("heard-sheep-records.md", toMarkdown(records), "text/markdown");
-      showToast("已导出为 Markdown");
+      showToast("已请求下载 Markdown");
     }
     setSheet("none");
   }
@@ -132,7 +133,7 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
     }
     setRecords([]);
     setSheet("none");
-    showToast("本地数据已清空");
+    showToast("服务端记录已清空");
     router.refresh();
   }
 
@@ -146,21 +147,10 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
   return (
     <>
       <main className="safe-scroll px-5 pb-5">
-        <section className="relative mb-5 mt-2 flex flex-col items-center overflow-hidden rounded-3xl border border-brand-light bg-gradient-to-br from-brand-light/50 to-white px-6 pb-5 pt-7 shadow-card">
-          <div className="absolute -right-10 -top-10 h-32 w-32 rounded-full bg-brand/10" />
-          <div className="relative mb-3 drop-shadow-[0_8px_18px_rgba(124,111,247,0.15)]">
-            <SheepVisual variant="mascot" size="lg" decorative />
-          </div>
-          <div className="text-lg font-bold text-ink">职场小羊</div>
-          <div className="mt-1 text-[13px] text-muted">已使用 听到了咩 {activeDays} 天</div>
-          <div className="mt-3 inline-flex h-7 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#F59E0B] to-[#D97706] px-3.5 text-xs font-bold text-white shadow-btn">
-            <Star size={12} fill="currentColor" />
-            Pro 会员 · MVP 占位
-          </div>
-        </section>
+        <header className="my-5 flex items-center gap-3"><SheepVisual size="sm" motion="none" decorative/><h1 className="font-semibold">我的</h1></header>
 
         <section className="mb-5 grid grid-cols-3 overflow-hidden rounded-2xl bg-white shadow-card">
-          <Stat value={records.length} label="录音次数" icon={Mic} onClick={() => router.push("/history?filter=recordings")} />
+          <Stat value={recordings.length} label="录音次数" icon={Mic} onClick={() => router.push("/history?filter=recordings")} />
           <Stat value={tasks.length} label="全部任务" icon={CheckSquare} onClick={() => router.push("/tasks?filter=all")} />
           <Stat value={done} label="已完成" icon={TrendingUp} onClick={() => router.push("/tasks?filter=done")} />
         </section>
@@ -169,21 +159,15 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
 
         <section className="mb-5 rounded-2xl bg-white p-4 shadow-card">
           <div className="mb-3 flex items-center justify-between">
-            <div className="text-sm font-bold text-ink">本月录音用量</div>
-            <div className="text-[11px] font-semibold text-muted">{totalMinutes} / 100 分钟</div>
+            <div>累计录音</div><div>{totalMinutes} 分钟</div>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-surface-2">
-            <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${usagePercent}%` }} />
-          </div>
-          <div className="mt-2 text-[11px] leading-5 text-muted">
-            参照原型保留用量进度，当前任务完成率 {completedRate}%。
-          </div>
+          <p className="text-sm text-muted">任务完成率 {completedRate}%</p>
         </section>
 
         <SettingGroup title="偏好设置">
-          <Setting icon={Bell} title="通知提醒" value={notificationEnabled ? "已开启" : "已关闭"} onClick={() => setSheet("notify")} />
-          <Setting icon={Mic} title="录音质量" value={quality} onClick={openQualitySheet} />
-          <Setting icon={SlidersHorizontal} title="AI 模型设置" value={model} onClick={openModelSheet} />
+          <Setting icon={Bell} title="通知偏好 · 不申请系统权限" value={notificationEnabled ? "已开启" : "已关闭"} onClick={() => setSheet("notify")} />
+          <Setting icon={Mic} title="录音质量 · 演示" value={quality} onClick={openQualitySheet} />
+          <Setting icon={SlidersHorizontal} title="AI 模型设置 · 演示" value={model} onClick={openModelSheet} />
         </SettingGroup>
 
         <SettingGroup title="数据与联动">
@@ -193,7 +177,7 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
 
         <SettingGroup title="账号与帮助">
           <Setting icon={Smartphone} title="安装到手机" value="PWA" onClick={() => setSheet("install")} />
-          <Setting icon={Shield} title="账号与隐私" value="本地 MVP" onClick={() => setSheet("privacy")} />
+          <Setting icon={Shield} title="账号与隐私" value="服务端原型" onClick={() => setSheet("privacy")} />
           <Setting icon={Star} title="会员升级" value="解锁更多能力" onClick={() => setSheet("pro")} />
           <Setting icon={HelpCircle} title="使用帮助" value="" onClick={() => setSheet("help")} />
           <Setting icon={Star} title="给我们评分" value="" onClick={() => setSheet("rating")} />
@@ -348,8 +332,8 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
               <SheetBody title="账号与隐私" onClose={() => setSheet("none")}>
                 <div className="space-y-2">
                   <div className="rounded-2xl border border-brand-light bg-brand-light/50 p-3 text-[13px] leading-6">
-                    <div className="font-bold text-ink">当前为本地 MVP 模式</div>
-                    <p className="mt-1 text-muted">历史记录、任务和分析结果主要保存在项目本地 JSON 文件中。</p>
+                    <div className="font-bold text-ink">当前为服务端原型 模式</div>
+                    <p className="mt-1 text-muted">历史记录、任务和分析结果主要保存在服务端 JSON 文件中。</p>
                   </div>
                   <button
                     onClick={() => setShowStorageNote((value) => !value)}
@@ -379,7 +363,7 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
             {sheet === "clear-confirm" && (
               <SheetBody title="确认清空数据" onClose={() => setSheet("privacy")}>
                 <div className="rounded-2xl border border-line bg-white p-3 text-[13px] leading-6 shadow-card">
-                  清空后，本地历史记录和任务会被删除。这个操作适合重置 MVP 演示数据。
+                  清空后，服务端历史记录和任务会被删除。这个操作适合重置 MVP 演示数据。
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button onClick={clearAllData} className="inline-flex h-11 items-center justify-center rounded-xl bg-ink px-4 text-sm font-bold text-white transition active:scale-[0.99]">
@@ -443,7 +427,7 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
             {sheet === "logout" && (
               <SheetBody title="退出登录" onClose={() => setSheet("none")}>
                 <div className="rounded-2xl border border-line bg-white p-4 text-[13px] leading-6 shadow-card">
-                  当前是本地 MVP 模式，暂无真实账号会话。点击确认只会给出演示反馈，不会删除本地数据。
+                  当前是服务端原型 模式，暂无真实账号会话。点击确认只会给出演示反馈，不会删除本地数据。
                 </div>
                 <SheetActions
                   primary="确认退出"
@@ -648,7 +632,7 @@ function toMarkdown(records: RecordItem[]) {
       const tasks = record.tasks
         .map((task, index) => `${index + 1}. ${task.title}（${task.status}）\n   - 截止：${task.deadlineText || "未明确"}\n   - 依据：${task.sourceEvidence}`)
         .join("\n");
-      return `# ${record.title}\n\n${record.summary}\n\n## 候选任务\n\n${candidateTasks}\n\n## 已加入任务\n\n${tasks || "暂无已加入任务"}\n`;
+      return `# ${record.title}\n\n${record.summary}\n\n## 原文\n\n${record.rawText||record.transcriptText}\n\n## 候选任务\n\n${candidateTasks}\n\n## 已加入任务\n\n${tasks || "暂无已加入任务"}\n`;
     })
     .join("\n---\n");
 }

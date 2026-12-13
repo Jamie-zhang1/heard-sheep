@@ -58,14 +58,14 @@ export function HistoryClient({ records, filter }: { records: RecordItem[]; filt
     setDeleting(true);
     try {
       for (const id of selectedVisibleIds) {
-        await fetch(apiPath(`/api/records/${id}`), { method: "DELETE" });
+        const r=await fetch(apiPath(`/api/records/${id}`),{method:"DELETE"});if(!r.ok)throw Error();
       }
       setItems((current) => current.filter((record) => !selectedVisibleIds.includes(record.id)));
       setSelectedIds([]);
       setSelectionMode(false);
       setDeleteOpen(false);
       router.refresh();
-    } finally {
+    } catch {router.refresh();window.alert('删除未完成，请重新核对记录。')} finally {
       setDeleting(false);
     }
   }
@@ -116,6 +116,7 @@ export function HistoryClient({ records, filter }: { records: RecordItem[]; filt
             <X size={11} />
           </button>
         </div>
+        <button className="pt-3 text-sm text-brand" onClick={()=>router.replace(isRecordingFilter?"/history":"/history?filter=recordings")}>{isRecordingFilter?"查看全部":"只看录音"}</button>
       </header>
 
       <main className="safe-scroll px-5 py-1">

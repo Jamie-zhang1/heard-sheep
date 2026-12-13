@@ -1,0 +1,40 @@
+// Run with node scripts/check-review.cjs from the project root. Uses a new temporary data directory.
+const assert=require("node:assert/strict");
+const fs=require("node:fs"), path=require("node:path"), os=require("node:os"),ts=require("typescript");
+const sandbox=fs.mkdtempSync(path.join(os.tmpdir(),"sheep-review-"));
+const root=process.cwd();
+require.extensions[".ts"]=(mod,file)=>{
+  const src=fs.readFileSync(file,"utf8").replaceAll('from "@/lib/','from "' + root.replaceAll("\\","/") + '/lib/');
+  mod._compile(ts.transpileModule(src,{compilerOptions:{esModuleInterop:true,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,file);
+};
+process.chdir(sandbox);
+const store=require("../lib/store.ts");
+const {buildMockAnalysis}=require("../lib/mock-ai.ts");
+const {validateAnalyzeResult}=require("../lib/ai/schema.ts");
+(async()=>{
+  const input="周三前发新版需求说明。演示截图也更新一下。埋点变更先记下来，今天不改。";
+  const analysis=validateAnalyzeResult(buildMockAnalysis(input,"paste"));
+  const r=await store.createRecord({rawText:input,transcriptText:input,source:"paste",analysis});
+  assert.equal(r.candidateTasks.length,2);
+  assert.equal(r.tasks.length,0);
+  assert.equal(r.candidateTasks[0].deadlineText,"周三前");
+  const c=r.candidateTasks[0];
+  await Promise.all([1,2].map(()=>store.addTaskFromCandidate(r.id,c.id,{title:"发新版需求说明给项目组"})));
+  const after=await store.getRecord(r.id);
+  assert.equal(after.tasks.length,1);
+  assert.equal(after.tasks[0].title,"发新版需求说明给项目组");
+  assert.equal(after.candidateTasks[1].candidateStatus,"candidate");
+  assert.equal(after.rawText,input);
+  await store.updateTask(after.tasks[0].id,{status:"doing"});
+  await store.updateTask(after.tasks[0].id,{status:"done"});
+  assert.equal((await store.getRecord(r.id)).tasks[0].status,"done");
+  await store.deleteTask(after.tasks[0].id);
+  assert.equal((await store.getRecord(r.id)).candidateTasks[0].candidateStatus,"candidate");
+  const rejoined=await store.addTaskFromCandidate(r.id,c.id,{});
+  await store.deleteRecord(r.id);
+  assert.equal(await store.getTask(rejoined.task.id),null);
+  await store.writeRecords([{...r,candidateTasks:undefined,organizedText:undefined,legacy:"keep"}]);
+  const old=await store.getRecord(r.id);
+  assert.equal(old.legacy,"keep");assert.equal(old.organizedText.cleanedText,input);
+  console.log("review, partial selection, duplicate join, edit, rejoin, cascade and legacy read passed");
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>process.chdir(root));

@@ -29,7 +29,11 @@ export async function readRecords(): Promise<RecordItem[]> {
   await ensureDataFile();
   const content = await fs.readFile(dataFile, "utf8");
   if (!content.trim()) return [];
-  return JSON.parse(content) as RecordItem[];
+  const rows=JSON.parse(content) as RecordItem[];
+  const normalize=<T extends TaskItem>(t:T)=>({...t,steps:t.steps??[],labels:t.labels??[],confirmQuestions:t.confirmQuestions??[],missingInfo:t.missingInfo??[],sourceEvidence:t.sourceEvidence??""});
+  return rows.map(row=>({...row,rawText:row.rawText??row.transcriptText??"",transcriptText:row.transcriptText??row.rawText??"",
+    organizedText:{...{keyPoints:[],specialRequirements:[],timeMentions:[],cleanedText:row.transcriptText||row.rawText||""},...row.organizedText},
+    globalConfirmQuestions:row.globalConfirmQuestions??[],warnings:row.warnings??[],tasks:(row.tasks??[]).map(normalize),candidateTasks:row.candidateTasks?.map(normalize)}));
 }
 
 export async function writeRecords(records: RecordItem[]) {
@@ -118,6 +122,7 @@ export async function updateTask(taskId: string, patch: Partial<TaskItem>) {
         id: taskId,
         recordId: record.id
       };
+      record.candidateTasks=record.candidateTasks?.map(c=>c.addedTaskId===taskId?{...c,...patch,id:c.id,recordId:c.recordId,status:"todo"}:c);
       record.updatedAt = new Date().toISOString();
       await writeRecords(records);
       return { task: record.tasks[index], record };
@@ -151,7 +156,17 @@ export async function addTaskFromCandidate(
   };
 }
 
-export async function addTasksFromCandidates(
+// Serialize the JSON read-modify-write cycle for simultaneous single and batch joins.
+let pendingJoins:Promise<void>=Promise.resolve();
+export function addTasksFromCandidates(
+  recordId:string, inputs:Array<{id:string;patch?:Partial<CandidateTaskItem>}>
+){
+  const result=pendingJoins.then(()=>joinCandidates(recordId,inputs));
+  pendingJoins=result.then(()=>undefined,()=>undefined);
+  return result;
+}
+
+async function joinCandidates(
   recordId: string,
   inputs: Array<{ id: string; patch?: Partial<CandidateTaskItem> }>
 ) {
