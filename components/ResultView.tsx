@@ -340,7 +340,7 @@ export function ResultView({ record }: { record: RecordItem }) {
                     <span className="mark">标记</span>
                       <span className="font-medium text-ink">{mark.label}</span>
                       <span className="text-muted">
-                        {Math.floor(mark.time / 60)}:{String(mark.time % 60).padStart(2, "0")}
+                        {Math.floor(mark.time / 60)}:{String(Math.floor(mark.time % 60)).padStart(2, "0")}
                       </span>
                     </div>
                   ))}

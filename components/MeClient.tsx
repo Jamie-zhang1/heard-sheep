@@ -1,4 +1,5 @@
 "use client";
+import {recordsFile} from "@/lib/records-export";
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -115,13 +116,9 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
   }
 
   function exportData(type: "markdown" | "json") {
-    if (type === "json") {
-      downloadFile("heard-sheep-records.json", JSON.stringify(records, null, 2), "application/json");
-      showToast("已请求下载 JSON");
-    } else {
-      downloadFile("heard-sheep-records.md", toMarkdown(records), "text/markdown");
-      showToast("已请求下载 Markdown");
-    }
+    const file=recordsFile(records,type);
+    downloadFile(file.name,file.content,file.mime);
+    showToast(type==="json"?"已请求下载 JSON":"已请求下载 Markdown");
     setSheet("none");
   }
 
@@ -616,23 +613,10 @@ function downloadFile(fileName: string, content: string, type: string) {
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
+  document.body.append(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
-function toMarkdown(records: RecordItem[]) {
-  if (!records.length) return "# 听到了咩导出\n\n暂无记录。\n";
-  return records
-    .map((record) => {
-      const candidateTasks = record.candidateTasks?.length
-        ? record.candidateTasks
-            .map((task, index) => `${index + 1}. ${task.title}（${task.candidateStatus === "added" ? "已加入" : "候选"}）\n   - 截止：${task.deadlineText || "未明确"}\n   - 依据：${task.sourceEvidence}`)
-            .join("\n")
-        : "暂无候选任务";
-      const tasks = record.tasks
-        .map((task, index) => `${index + 1}. ${task.title}（${task.status}）\n   - 截止：${task.deadlineText || "未明确"}\n   - 依据：${task.sourceEvidence}`)
-        .join("\n");
-      return `# ${record.title}\n\n${record.summary}\n\n## 原文\n\n${record.rawText||record.transcriptText}\n\n## 候选任务\n\n${candidateTasks}\n\n## 已加入任务\n\n${tasks || "暂无已加入任务"}\n`;
-    })
-    .join("\n---\n");
-}
+

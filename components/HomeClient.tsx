@@ -18,7 +18,8 @@ import { PwaInstallPrompt } from "./PwaInstallPrompt";
 import { SheepVisual } from "./SheepVisual";
 import { CloseButton, DeleteConfirmSheet, EmptyState, RecordRow, SectionTitle, SelectionToolbar } from "./ui";
 import { formatBytes, formatDuration } from "@/lib/format";
-import { MAX_AUDIO_BYTES, MAX_RECORDING_SECONDS, formatDurationLimit } from "@/lib/asr/limits";
+import {audioLimitMessage,imageLimitMessage,shortRecording,textState} from "@/lib/intake";
+import { MAX_AUDIO_BYTES, MAX_RECORDING_SECONDS } from "@/lib/asr/limits";
 import { createSpeechRecognition, isBrowserAsrAvailable } from "@/lib/asr/client";
 import { apiPath } from "@/lib/api-path";
 import type { AnalyzeResult, Mark, RecordItem, SourceType } from "@/lib/types";
@@ -95,7 +96,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   const [confirmedText, setConfirmedText] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [audioDuration,setAudioDuration] = useState<number>();
-  const [meter,setMeter] = useState<number[]>([]);
+  const [meter,setMeter] = useState<Array<{time:number;height:number}>>([]);
   const [photoBusy,setPhotoBusy] = useState(false);
   const [photoChanged,setPhotoChanged] = useState(false);
   const [stage,setStage] = useState("");
@@ -125,7 +126,8 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
         if(ctx?.state!=="running")return;
         analyser.getByteTimeDomainData(buf);
         const peak=buf.reduce((max,v)=>Math.max(max,Math.abs(v-128)),0);
-        setMeter(old=>[...old.slice(-45),Math.min(60,3+peak*1.1)]);
+        const sample={time:totalSeconds(),height:Math.min(60,3+peak*1.1)};
+        setMeter(old=>[...old.slice(-45),sample]);
       },100);
     }catch {setMeter([])}
     return ()=>{clearInterval(interval);void ctx?.close()};
@@ -258,7 +260,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       if(audioLimitMessage(blob,finalDuration)){
         void transcribeAudio(blob,"recording",finalDuration,recordingFileName(blob.type));return;
       }
-        if (finalDuration < 5) {
+        if (shortRecording(finalDuration)) {
           speechRecognitionRef.current?.abort();
           speechRecognitionRef.current = null;
           setShortBlob(blob);
@@ -300,8 +302,8 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
   function addMark() {
     if(recorder?.state!=="recording")return;
-    const time=Math.floor(totalSeconds());
-    const label = `标记 ${marks.length + 1}`;
+    const time=Number(totalSeconds().toFixed(3));
+    const label = `标记 ${marks.reduce((max,m)=>Math.max(max,Number(m.label?.split(" ")[1])||0),0)+1}`;
     const newMark: Mark = {
       id: `mark_${Date.now()}`,
       time,
@@ -431,8 +433,9 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       setUploadFile(null);
       return;
     }
-    if (file.size > MAX_AUDIO_BYTES) {
-      setUploadError(`音频文件 ${formatBytes(file.size)}，超过当前转写上限 ${formatBytes(MAX_AUDIO_BYTES)}。请压缩、裁剪后再上传，或改用粘贴文字。`);
+    const sizeError=audioLimitMessage(file);
+    if(sizeError){
+      setUploadError(sizeError);
       setUploadFile(null);
       return;
     }
@@ -450,15 +453,15 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   async function submitPaste(force = false) {
     const text = pasteText.trim();
     setPasteError("");
-    if (!text) {
+    if (textState(text)==="empty") {
       setPasteError("请输入一段口头交代内容。");
       return;
     }
-    if (text.length > 8000) {
+    if (textState(text)==="long") {
       setPasteError("已超出 "+(text.length-8000)+" 字，请缩短后再试。");
       return;
     }
-    if (text.length < 20 && !force && !allowShortPaste) {
+    if (textState(text)==="short" && !force && !allowShortPaste) {
       setAllowShortPaste(true);
       setPasteError("内容较短，可能无法生成完整任务。可以补充内容，或再次点击继续生成。");
       return;
@@ -474,9 +477,8 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
     setPhotoBusy(true);
     const valid:File[]=[], errors:string[]=[], previews:string[]=[];
     for(const f of Array.from(files)){
-      if(!/^image\/(png|jpe?g|webp)$/.test(f.type)){errors.push(f.name+" 格式不支持");continue}
-      if(f.size>10*1024*1024){errors.push(f.name+" 超过 10 MiB");continue}
-      if(imageFiles.length+valid.length>=9){errors.push(f.name+" 超过 9 张上限");continue}
+      const issue=imageLimitMessage(f,imageFiles.length+valid.length);
+      if(issue){errors.push(issue);continue}
       try{
         const url=await new Promise<string>((resolve,reject)=>{
           const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=reject;r.readAsDataURL(f);
@@ -521,15 +523,15 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   async function submitImageText(force = false) {
     const text = imageText.trim();
     setImageError("");
-    if (!text) {
+    if (textState(text)==="empty") {
       setImageError("请输入从图片中看到的文字内容。");
       return;
     }
-    if (text.length > 8000) {
+    if (textState(text)==="long") {
       setImageError("已超出 "+(text.length-8000)+" 字，请缩短后再试。");
       return;
     }
-    if (text.length < 20 && !force) {
+    if (textState(text)==="short" && !force) {
       setImageError("内容较短，可能无法生成完整任务。再次点击可继续生成。");
       return;
     }
@@ -545,10 +547,10 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
   async function analyzeAndSave(draft = transcript, text = confirmedText) {
     if (!draft || !text.trim()||locked.current) return;
-    if((draft.source==="recording"||draft.source==="upload")&&text.trim().length<20&&!allowShortAudio){
+    if((draft.source==="recording"||draft.source==="upload")&&textState(text)==="short"&&!allowShortAudio){
       setAllowShortAudio(true);setLastError("内容较短，可以补充文字或再次确认生成。");return;
     }
-    if(text.trim().length>8000){setLastError("已超出 "+(text.trim().length-8000)+" 字");return}
+    if(textState(text)==="long"){setLastError("已超出 "+(text.trim().length-8000)+" 字");return}
     locked.current=true;setStage("正在生成候选任务");setOverlay("analyzing");
     setLastError("");
     try {
@@ -718,7 +720,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
             <SheepVisual size="sm" decorative motion="none"/>
             <span className={recordingStatus==="paused"?"":"live"}>{recordingStatus==="paused"?"已暂停":"录音中"}</span>
             <div className="clock">{formatTimer(seconds)}</div>
-            {meter.length>0&&<div className="wave" aria-hidden="true">{meter.map((v,i)=><i key={i} style={{height:v}} className={marks.some(m=>Math.round((seconds-m.time)*10)===meter.length-i-1)?"flag":""}/>)}</div>}
+            {meter.length>0&&<div className="wave" aria-hidden="true">{meter.map((v,i)=><i key={i} style={{height:v.height}} className={marks.some(m=>m.time<=v.time&&(i===0?m.time>v.time-.2:m.time>meter[i-1].time))?"flag":""}/>)}</div>}
             <p>{seconds>=MAX_RECORDING_SECONDS-30?"即将或已经达到时长上限，请及时结束录音。":"上限 8 分钟、4 MiB，结束后核对文字。"}</p>
             <div>{interimDisplay||(recordingStatus==="paused"?"已暂停":pausedOnce.current?"结束后统一转写":"等待语音输入，结束后可核对")}</div>
             <div>{marks.map(m=><button className="mark" key={m.id} aria-label={"删除标记 "+formatTimer(m.time)} onClick={()=>removeMark(m.id)}>{formatTimer(m.time)} ×</button>)}</div>
@@ -1013,7 +1015,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
             void startRecording();
           }}
           secondaryLabel="继续处理"
-          onSecondary={() => shortBlob && transcribeAudio(shortBlob, "recording", shortDuration, "recording.webm")}
+          onSecondary={() => shortBlob && transcribeAudio(shortBlob, "recording", shortDuration, recordingFileName(shortBlob.type))}
           icon="warn"
         />
       )}
@@ -1157,19 +1159,11 @@ function recordingFileName(mimeType?: string) {
   return "recording.webm";
 }
 
-function audioLimitMessage(blob: Blob, duration?: number) {
-  if (blob.size > MAX_AUDIO_BYTES) {
-    return `音频文件 ${formatBytes(blob.size)}，超过当前转写上限 ${formatBytes(MAX_AUDIO_BYTES)}。请缩短录音、压缩音频，或改用粘贴文字。`;
-  }
-  if (duration && duration > MAX_RECORDING_SECONDS) {
-    return `录音时长 ${formatDuration(duration)}，超过当前建议上限 ${formatDurationLimit()}。请分段录音，或改用粘贴文字。`;
-  }
-  return "";
-}
+
 
 function formatTimer(seconds: number) {
   const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
+  const rest = Math.floor(seconds % 60);
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
