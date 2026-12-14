@@ -6,7 +6,7 @@ export type VisionExtractionInput = {
 };
 
 export type VisionExtractionMeta = {
-  provider: "xiaomi-image" | "mock" | "fallback";
+  provider: "deepseek" | "xiaomi-image" | "mock" | "fallback";
   model?: string;
   fallbackUsed: boolean;
   error?: string;

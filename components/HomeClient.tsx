@@ -21,6 +21,7 @@ import { SheepVisual } from "./SheepVisual";
 import { CloseButton, DeleteConfirmSheet, EmptyState, RecordRow, SelectionToolbar } from "./ui";
 import { formatBytes, formatDuration } from "@/lib/format";
 import {audioLimitMessage,imageLimitMessage,shortRecording,textState} from "@/lib/intake";
+import { toWavChunks } from "@/lib/asr/wav";
 import { MAX_AUDIO_BYTES, MAX_RECORDING_SECONDS } from "@/lib/asr/limits";
 import { createSpeechRecognition, isBrowserAsrAvailable } from "@/lib/asr/client";
 import { apiPath } from "@/lib/api-path";
@@ -62,7 +63,7 @@ type VisionExtractionResponse = {
   extractedText: string;
   summary?: string;
   meta: {
-    provider: "xiaomi-image" | "mock" | "fallback";
+    provider: "deepseek" | "xiaomi-image" | "mock" | "fallback";
     model?: string;
     fallbackUsed: boolean;
     error?: string;
@@ -378,43 +379,26 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
     setLastError("");
     setTranscribeErrorMode("retry");
     retryAudioRef.current = { blob, source, duration, audioName };
-    const formData = new FormData();
-    formData.append("audio", blob, audioName ?? "recording.webm");
-    formData.append("source", source);
-    if (duration) formData.append("duration", String(duration));
-
     try {
-      const response = await fetch(apiPath("/api/transcribe"), {
-        method: "POST",
-        body: formData
-      });
-      if (!response.ok) {
-        const errorBody = (await response.json().catch(() => null)) as { message?: string } | null;
-        setTranscribeErrorMode(response.status === 413 ? (source === "upload" ? "upload" : "record") : "retry");
-        setLastError(errorBody?.message || "转写失败，可以重试或手动粘贴文本。");
-        setOverlay("transcribe-error");
-        return;
+      const chunks = await toWavChunks(blob);
+      const parts: string[] = [];
+      for (const [i, chunk] of chunks.entries()) {
+        if (chunks.length > 1) setStage("正在转写音频 " + (i + 1) + " / " + chunks.length);
+        const formData = new FormData();
+        formData.append("audio", chunk.file, "recording.wav");
+        formData.append("source", source);
+        formData.append("duration", String(chunk.seconds));
+        const response = await fetch(apiPath("/api/transcribe"), {method: "POST", body: formData});
+        if (!response.ok) throw new Error("转写暂时不可用");
+        const part = await response.json();
+        if (typeof part.text !== "string") throw new Error("未返回文字");
+        parts.push(part.text);
       }
-      const data = (await response.json()) as {
-        text: string;
-        duration?: number;
-        source: SourceType;
-        meta?: {
-          provider: string;
-          model?: string;
-          fallbackUsed: boolean;
-          error?: string;
-        };
-      };
-      const draft = {
-        text: data.text,
-        source: data.source,
-        duration: data.duration,
-        audioName,
-        asrMeta: data.meta
-      };
-      setTranscript(draft);
-      setConfirmedText(data.text);
+      const text = parts.filter(Boolean).join("\n").trim();
+      if (!text) throw new Error("未识别到语音");
+      const asrMeta = {provider: "deepseek", model: "asr", fallbackUsed: false};
+      setTranscript({text, source, duration, audioName, asrMeta});
+      setConfirmedText(text);
       setOverlay("confirm");
     } catch {
       setTranscribeErrorMode("retry");
@@ -704,7 +688,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
           <PwaInstallPrompt />
           </section>
         </div>
-        <p className="privacy">转写与分析可能调用外部模型，记录保存在服务端。请勿提交敏感信息。</p>
+        <p className="privacy">转写和分析可能使用外部模型。记录保存在服务端，请勿提交敏感信息。</p>
       </main>
 
       {overlay==="record" && (

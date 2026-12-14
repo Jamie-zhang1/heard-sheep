@@ -1,34 +1,17 @@
-import { mockAsrProvider } from "./mock-provider";
 import { AsrProviderError, type TranscribeInput, type TranscribeResult } from "./provider";
-import { xiaomiAudioProvider } from "./xiaomi-audio-provider";
 
 export async function transcribeAudio(input: TranscribeInput): Promise<TranscribeResult> {
-  const configuredProvider = (process.env.ASR_PROVIDER || "xiaomi-audio").toLowerCase();
-  const provider = configuredProvider === "mock" ? "mock" : "xiaomi-audio";
-  const allowFallback = process.env.ASR_ALLOW_MOCK_FALLBACK !== "false";
-
-  if (configuredProvider !== "xiaomi-audio" && configuredProvider !== "mock") {
-    console.warn(`[ASR] Unsupported/legacy ASR_PROVIDER=${configuredProvider}; using Xiaomi MiMo audio instead.`);
-  }
-
-  try {
-    if (provider === "mock") {
-      return await mockAsrProvider.transcribe(input);
-    }
-
-    return await xiaomiAudioProvider.transcribe(input);
-  } catch (error) {
-    if (!allowFallback || provider === "mock") {
-      throw error;
-    }
-
-    console.warn("[ASR] Provider failed, falling back to mock", error);
-    const fallback = await mockAsrProvider.transcribe(input);
-    return {
-      ...fallback,
-      provider: "mock_fallback",
-      fallbackUsed: true,
-      error: error instanceof Error ? error.message : "Unknown ASR provider error"
-    };
-  }
+  const key = process.env.DEEPSEEK_API_KEY;
+  if (!key || !input.file) throw new AsrProviderError("转写服务尚未配置。");
+  const file = input.file instanceof File ? input.file : new Blob([new Uint8Array(input.file)]);
+  const data = new FormData();
+  data.append("file", file, "audio.wav");
+  const res = await fetch("https://api.deepseek.com/v1/tools/asr", {
+    method: "POST", body: data, redirect: "error",
+    signal: AbortSignal.timeout(90000), headers: {Authorization: "Bearer " + key}
+  });
+  if (!res.ok) throw new AsrProviderError("转写请求失败。");
+  const result = await res.json();
+  if (typeof result?.text !== "string") throw new AsrProviderError("转写服务没有返回文字。");
+  return {text: result.text.trim(), duration: result.duration_ms / 1000 || input.duration, source: input.source, provider:"deepseek", model:"asr", fallbackUsed:false};
 }

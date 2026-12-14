@@ -29,16 +29,15 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
   } catch (error) {
-    console.error("[VISION] extract-text route failed", error);
     const isProviderError = error instanceof VisionProviderError;
     return NextResponse.json(
       {
         code: isProviderError ? error.code : "VISION_EXTRACT_TEXT_FAILED",
-        message: error instanceof Error ? error.message : "图片识别失败，请稍后重试。",
+        message: isProviderError ? error.message : "图片识别失败，请稍后重试。",
         meta: {
           provider: "fallback",
-          fallbackUsed: true,
-          error: error instanceof Error ? error.message : "Unknown error"
+          fallbackUsed: false,
+          error: isProviderError ? error.message : "Unknown error"
         }
       },
       { status: 500 }

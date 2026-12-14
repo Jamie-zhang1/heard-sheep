@@ -330,7 +330,7 @@ export function MeClient({ initialRecords }: { initialRecords: RecordItem[] }) {
                 <div className="space-y-2">
                   <div className="rounded-2xl border border-brand-light bg-brand-light/50 p-3 text-[13px] leading-6">
                     <div className="font-bold text-ink">当前为服务端原型 模式</div>
-                    <p className="mt-1 text-muted">历史记录、任务和分析结果主要保存在服务端 JSON 文件中。</p>
+                    <p className="mt-1 text-muted">历史记录、任务和分析结果保存在服务器。公开站点通过浏览器 Cookie 识别记录，清除前请先导出。</p>
                   </div>
                   <button
                     onClick={() => setShowStorageNote((value) => !value)}

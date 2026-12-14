@@ -13,21 +13,29 @@ import type {
 } from "./types";
 import { inferTaskLabels } from "./labels";
 
-const dataDir = path.join(process.cwd(), "data");
-const dataFile = path.join(dataDir, "records.json");
-
-async function ensureDataFile() {
-  await fs.mkdir(dataDir, { recursive: true });
-  try {
-    await fs.access(dataFile);
-  } catch {
-    await fs.writeFile(dataFile, "[]", "utf8");
+// A shared deployment must never serve the legacy single-user file.
+async function recordPath(): Promise<string | null> {
+  if (process.env.SHEEP_PRIVATE_RECORDS !== "1") {
+    return path.join(process.cwd(), "data", "records.json");
   }
+  const { cookies } = await import("next/headers");
+  const session = (await cookies()).get("__Secure-sheep-id")?.value;
+  if (!session || !/^[a-f0-9]{64}$/.test(session)) return null;
+  const { createHash } = await import("node:crypto");
+  const digest = createHash("sha256").update(session).digest("hex");
+  return path.join(process.env.SHEEP_DATA_ROOT || path.join(process.cwd(), "data", "visitors"), digest + ".json");
 }
 
 export async function readRecords(): Promise<RecordItem[]> {
-  await ensureDataFile();
-  const content = await fs.readFile(dataFile, "utf8");
+  const file = await recordPath();
+  if (!file) return [];
+  let content: string;
+  try {
+    content = await fs.readFile(file, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
   if (!content.trim()) return [];
   const rows=JSON.parse(content) as RecordItem[];
   const normalize=<T extends TaskItem>(t:T)=>({...t,steps:t.steps??[],labels:t.labels??[],confirmQuestions:t.confirmQuestions??[],missingInfo:t.missingInfo??[],sourceEvidence:t.sourceEvidence??""});
@@ -37,8 +45,17 @@ export async function readRecords(): Promise<RecordItem[]> {
 }
 
 export async function writeRecords(records: RecordItem[]) {
-  await ensureDataFile();
-  await fs.writeFile(dataFile, JSON.stringify(records, null, 2), "utf8");
+  const file = await recordPath();
+  if (!file) throw new Error("请允许本站使用 Cookie 后刷新再试。");
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = file + "." + randomUUID() + ".tmp";
+  try {
+    await fs.writeFile(tmp, JSON.stringify(records, null, 2), { flag: "wx", mode: 0o600 });
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function listRecords() {

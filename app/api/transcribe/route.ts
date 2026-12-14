@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     }
 
     console.log(
-      `[ASR] transcribe route source=${source} filename=${fileName} mime=${audio.type || "unknown"} bytes=${audio.size}`
+      `[ASR] transcribe route source=${source} mime=${audio.type || "unknown"} bytes=${audio.size}`
     );
 
     const result = await transcribeAudio({
@@ -74,8 +74,7 @@ export async function POST(request: Request) {
         error: result.error
       }
     });
-  } catch (error) {
-    console.error("[ASR] Transcribe route failed", error);
+  } catch {
     return NextResponse.json(
       { code: "ASR_TRANSCRIBE_FAILED", message: "转写失败，可重试或改用文本输入。" },
       { status: 500 }
