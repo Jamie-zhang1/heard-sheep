@@ -38,13 +38,17 @@ export function SheepVisual({
   preferUiAsset = true,
 }: SheepVisualProps) {
   const asset = sheepAssets[variant] ?? sheepAssets.mascot;
-  const src = preferUiAsset && asset.uiSrc ? asset.uiSrc : asset.src;
+  // Use one consistent face at icon sizes. Original full-size stickers remain available.
+  const src = preferUiAsset ? sheepAssets.mascot.uiSrc ?? sheepAssets.mascot.src : asset.src;
+  const mark = variant==="success"||variant==="cheer" ? "✓" :
+    variant==="error" ? "!" : variant==="question" ? "?" : "";
 
   return (
     <span
       className={clsx(
         "relative inline-flex shrink-0 items-center justify-center overflow-visible",
         "sheep-icon-motion",
+        preferUiAsset && "wool-icon",
         sizeClass[size],
         motionClass[motion],
         className,
@@ -59,6 +63,7 @@ export function SheepVisual({
         decoding="async"
         className="h-full w-full select-none object-contain object-center"
       />
+      {preferUiAsset && mark && size!=="xs" && <span className={clsx("wool-badge",mark==="!"&&"failure")} aria-hidden="true">{mark}</span>}
     </span>
   );
 }

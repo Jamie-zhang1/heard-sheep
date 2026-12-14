@@ -1,4 +1,4 @@
-const CACHE_NAME = "heard-sheep-static-v0.6.2";
+const CACHE_NAME = "heard-sheep-static-v0.7.0";
 const APP_BASE_PATH = "/sheep";
 
 const PRECACHE_URLS = [
@@ -13,8 +13,7 @@ const PRECACHE_URLS = [
   `${APP_BASE_PATH}/icons/icon-maskable-192.png`,
   `${APP_BASE_PATH}/icons/icon-maskable-512.png`,
   `${APP_BASE_PATH}/brand/sheep/mascot/sheep-mascot-main.png`,
-  `${APP_BASE_PATH}/brand/sheep/ui/sheep-thinking.png`,
-  `${APP_BASE_PATH}/brand/sheep/ui/sheep-question.png`,
+  `${APP_BASE_PATH}/brand/sheep/ui/sheep-mascot-main.png`,
 ];
 
 self.addEventListener("install", (event) => {
@@ -30,7 +29,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("heard-sheep-static-") && key !== CACHE_NAME).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

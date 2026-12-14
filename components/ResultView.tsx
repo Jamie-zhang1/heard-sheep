@@ -267,7 +267,7 @@ export function ResultView({ record }: { record: RecordItem }) {
 
   return (
     <>
-      <header className="flex shrink-0 items-center gap-3 px-5 pb-3 pt-4">
+      <header className="review-head flex shrink-0 items-center gap-3 px-5 pb-3 pt-4">
         <button
           onClick={() => router.push("/")}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-2 text-ink-2"
@@ -295,12 +295,11 @@ export function ResultView({ record }: { record: RecordItem }) {
           历史
         </button>
       </header>
-      <div className="mx-5 mb-3 flex shrink-0 gap-2 text-[11px] font-medium text-muted">
+      <div className="review-byline mx-5 mb-3 flex shrink-0 gap-2 text-[11px] font-medium text-muted">
         <span>{formatDateTime(record.createdAt)}</span>
         <span>·</span>
         <span>{record.source === "recording" ? "录音" : record.source === "upload" ? "上传" : record.source === "image" ? "图片" : "粘贴稿"}</span>
-        <span>·</span>
-        <span>{formatDuration(record.audioDuration)}</span>
+        {!!record.audioDuration&&<><span>·</span><span>{formatDuration(record.audioDuration)}</span></>}
       </div>
       <div className="tabs" role="tablist" onKeyDown={e=>{
         if(!["ArrowRight","ArrowLeft"].includes(e.key))return;
@@ -337,11 +336,8 @@ export function ResultView({ record }: { record: RecordItem }) {
                 <div className="space-y-1.5">
                   {record.marks.map((mark) => (
                     <div key={mark.id} className="flex items-center gap-2 text-[12px]">
-                    <span className="mark">标记</span>
-                      <span className="font-medium text-ink">{mark.label}</span>
-                      <span className="text-muted">
-                        {Math.floor(mark.time / 60)}:{String(Math.floor(mark.time % 60)).padStart(2, "0")}
-                      </span>
+                      <span className="mark">{String(Math.floor(mark.time / 60)).padStart(2,"0")}:{String(Math.floor(mark.time % 60)).padStart(2,"0")}</span>
+                      <span className="font-medium text-ink">{mark.label||"重点"}</span>
                     </div>
                   ))}
                 </div>

@@ -1,58 +1,70 @@
-import {MAX_RECORDING_SECONDS} from "@/lib/asr/limits";
+import { memo } from "react";
+import { SheepVisual } from "./SheepVisual";
+import { MAX_RECORDING_SECONDS } from "@/lib/asr/limits";
 
-type DialProps = {
-  live?: boolean;
-  seconds?: number;
-  marks?: { time: number }[];
-  paused?: boolean;
-};
+type MarkTime = {time:number};
+type Peak = MarkTime & {height:number};
 
-/** The dial is a real eight-minute scale. Only elapsed time changes the pointer. */
-export function RecordingDial({live=false,seconds=0,marks=[],paused=false}:DialProps){
-  const deg=(time:number)=>360*Math.min(1,Math.max(time,0)/MAX_RECORDING_SECONDS);
-  const id=live?"running":"idle";
-  return <svg className="dial-face" viewBox="0 0 386 300" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id={"ring-"+id} x1=".3" y1="0" x2=".7" y2="1">
-        <stop stopColor="#c2c6d1"/><stop offset=".46" stopColor="#f4f5fa"/><stop offset="1" stopColor="#fff"/>
-      </linearGradient>
-      <linearGradient id={"rim-"+id} x1="0" y1="0" x2=".4" y2="1">
-        <stop stopColor="white"/><stop offset=".52" stopColor="#e3e6ec"/><stop offset="1" stopColor="#c7cbd4"/>
-      </linearGradient>
-      <radialGradient id={"lens-"+id} cx=".34" cy=".16" r=".85">
-        <stop stopColor="#778aff"/><stop offset=".38" stopColor="#4c5bff"/><stop offset=".76" stopColor="#3845ee"/><stop offset="1" stopColor="#1c26b6"/>
-      </radialGradient>
-      <radialGradient id={"shade-"+id}><stop stopColor="#29324c" stopOpacity=".36"/><stop offset=".7" stopColor="#303953" stopOpacity=".15"/><stop offset="1" stopColor="#2f3750" stopOpacity="0"/></radialGradient>
-    </defs>
-    <g transform="translate(193 149)">
-      <g fill="none" stroke="#d9dbe3">
-        <path d="M-193 0h39m308 0h39"/><circle r="98"/>
-      </g>
-      {Array.from({length:120},(_,i)=>{
-        const major=i%15===0,medium=i%5===0;
-        return <path key={i} transform={"rotate("+i*3+")"} d={"M0 -104v-"+(major?16:medium?11:6)}
-          stroke={live&&i*3<deg(seconds)?"#3542ed":major?"#171923":medium?"#70778a":"#b4bac8"} strokeWidth={major?2.2:1.25}/>;
-      })}
-      {[0,1,2,3,4,5,6,7].map(i=>
-        <text key={i} transform={"rotate("+i*45+") translate(0 -136) rotate("+-i*45+")"} textAnchor="middle" y="4" fontSize="13" letterSpacing="-.5" fontFamily="Consolas, monospace" fill={i?"#596073":"#1e2442"}>{i?"0"+i:"00"}</text>
-      )}
-      <g transform={"rotate("+deg(seconds)+")"}>
-        <path d="M-5 -123H5L0 -111Z" fill="#fd6021"/>
-        {live&&<path d="M0 -109v15" stroke="#fd6021" strokeWidth="2"/>}
-      </g>
-      {marks.map((m,i)=><path key={i} transform={"rotate("+deg(m.time)+")"} d="M0 -103v-22" stroke="#3542ed" strokeWidth="3"/>)}
-      <circle r="85" cy="11" fill={"url(#shade-"+id+")"}/>
-      <circle r="75" fill={"url(#ring-"+id+")"}/>
-      <circle r="68" fill={"url(#rim-"+id+")"} stroke="#fff" strokeWidth="1.4"/>
-      <circle r="60" fill="#141a62"/>
-      <circle r="58.5" cy="-1.8" fill={"url(#lens-"+id+")"} stroke="#4957fc"/>
-      <path d="M-48 -34a59 59 0 0 1 96 0" stroke="#a9bdff" strokeWidth="1.6" fill="none"/>
-      {live?<g fill="white" className="dial-counter">
-        <text y="-9" fontSize="12" textAnchor="middle">{paused?"已暂停":"录音中"}</text>
-        <text y="21" fontSize="26" letterSpacing="-1" textAnchor="middle" fontFamily="Consolas,monospace">{String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0")}</text>
-      </g>:<g stroke="white" fill="none" strokeWidth="3.4" strokeLinecap="round">
-        <rect x="-8" y="-25" width="16" height="31" rx="8"/><path d="M-16 -4v2a16 16 0 0 0 32 0v-2M0 14v8m-7 0H7"/>
-      </g>}
-    </g>
+export function timeLabel(seconds:number) {
+  const t=Math.max(0, Math.floor(seconds));
+  return [Math.floor(t/60),t%60].map(n=>String(n).padStart(2,"0")).join(":");
+}
+
+// This is a scale at rest, never a synthetic waveform.
+const Scale = memo(function Scale(){
+  return <svg className="rest-scale" aria-hidden="true" viewBox="0 0 390 100" fill="none" preserveAspectRatio="none">
+    {Array.from({length:79},(_,i)=>{
+      const offset=Math.abs(39-i);
+      const length=offset%10===0?30:offset%5===0?19:10;
+      return <path key={i} d={`M${i*5} ${50-length/2}v${length}`} stroke={length===30?"#70768b":"#a9b0c1"} strokeWidth={length===30?1.45:1}/>;
+    })}
   </svg>
+});
+
+export function RecordKey({waiting,start}:{waiting:boolean;start:()=>void}){
+  return <div className="record-key" data-waiting={waiting}>
+    <Scale/>
+    <button type="button" className="talk-key" onClick={start} disabled={waiting}
+      aria-busy={waiting} aria-label={waiting?"等待麦克风授权":"开始录音"} aria-describedby="record-help">
+      <SheepVisual size="md" className="watching" decorative motion="none"/>
+      <span className="key-face">
+        <svg viewBox="0 0 40 40" aria-hidden="true" fill="currentColor">
+          <rect x="13.5" y="3" width="13" height="22" rx="6.5"/>
+          <path d="M8.5 18v1a11.5 11.5 0 0 0 23 0v-1M20 31v5m-5 0h10" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/>
+        </svg>
+      </span>
+      <span className="caption">{waiting?"等待麦克风授权…":"开始录音"}</span>
+    </button>
+  </div>
+}
+
+// Each fifth-of-a-second tick has a fixed time. At the cursor the last ten
+// seconds of microphone measurements move past it, independent of render rate.
+export function RecordingTimeline({time,marks,peaks,paused}:{
+  time:number;marks:MarkTime[];peaks:Peak[];paused:boolean;
+}){
+  const start=Math.max(0,Math.floor(time)-10);
+  const x=(t:number)=>294+(t-time)*29;
+  const progress=Math.min(100,time*100/MAX_RECORDING_SECONDS);
+  return <div className="listen-scale" data-frozen={paused} aria-hidden="true">
+    <svg viewBox="0 0 384 112" fill="none" className="listen-tape">
+      <path d="M0 53.5h384" stroke="#d6dae4" strokeDasharray="1 4"/>
+      {Array.from({length:76},(_,i)=>{
+        const t=start+i/5,dx=x(t);
+        if(dx<0||dx>384)return null;
+        return <g key={start*5+i} transform={`translate(${dx} 0)`}>
+          <path d={i%5===0?"M0 9v13":"M0 13v5"} stroke={t<=time?"#70768b":"#caced9"}/>
+          {i%5===0&&(start+i/5)%2===0&&<text x="0" y="102" fill="#51576b" fontFamily="Consolas, monospace" textAnchor="middle" fontSize="12">{timeLabel(t)}</text>}
+        </g>;
+      })}
+      {peaks.map(p=>x(p.time)>=0&&p.time<=time&&
+        <path key={p.time} d={`M${x(p.time)} ${53-p.height/2}v${p.height}`} stroke={paused?"#70768b":"#171923"} strokeWidth="1.85" strokeLinecap="round"/>)}
+      {marks.map((m,i)=>x(m.time)>=0&&<path key={i} d={`M${x(m.time)} 13v73m0-74h8l-8 6Z`} stroke="#3345d4" strokeWidth="2" fill="#3345d4"/>)}
+      <path d="M294 11v76" stroke={paused?"#70768b":"#3345d4"} strokeWidth="1.6"/>
+      <path d="M290 3h8l-4 7Z" fill={paused?"#70768b":"#3345d4"}/>
+    </svg>
+    <div className="duration-rail"><i style={{width:progress+"%"}}/>
+      {marks.map((m,i)=><b key={i} style={{left:Math.min(100,m.time*100/MAX_RECORDING_SECONDS)+"%"}}/>)}
+    </div>
+  </div>
 }

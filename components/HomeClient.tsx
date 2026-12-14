@@ -1,10 +1,10 @@
 "use client";
-import { RecordingDial } from "./RecordingDial";
+import { RecordKey, RecordingTimeline, timeLabel } from "./RecordingDial";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  CheckCircle2,
+  CheckCircle2, ChevronRight,
   FileAudio,
   FileText,
   Image,
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { PwaInstallPrompt } from "./PwaInstallPrompt";
 import { SheepVisual } from "./SheepVisual";
-import { CloseButton, DeleteConfirmSheet, EmptyState, RecordRow, SectionTitle, SelectionToolbar } from "./ui";
+import { CloseButton, DeleteConfirmSheet, EmptyState, RecordRow, SelectionToolbar } from "./ui";
 import { formatBytes, formatDuration } from "@/lib/format";
 import {audioLimitMessage,imageLimitMessage,shortRecording,textState} from "@/lib/intake";
 import { MAX_AUDIO_BYTES, MAX_RECORDING_SECONDS } from "@/lib/asr/limits";
@@ -128,7 +128,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
         analyser.getByteTimeDomainData(buf);
         const peak=buf.reduce((max,v)=>Math.max(max,Math.abs(v-128)),0);
         const sample={time:totalSeconds(),height:Math.min(60,3+peak*1.1)};
-        setMeter(old=>[...old.slice(-45),sample]);
+        setMeter(old=>[...old.slice(-111),sample]);
       },100);
     }catch {setMeter([])}
     return ()=>{clearInterval(interval);void ctx?.close()};
@@ -208,9 +208,9 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
   useEffect(() => {
     if (overlay !== "record" || recordingStatus !== "recording") return;
     const id = window.setInterval(() => {
-      secondsRef.current=Math.floor(totalSeconds());
+      secondsRef.current=totalSeconds();
       setSeconds(secondsRef.current);
-    }, 150);
+    }, 100);
     // Poll interim text for display
     const interimId = window.setInterval(() => {
       const text = interimTextRef.current;
@@ -293,7 +293,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
     if (recordingStatus === "recording") {
       recorder.pause();
       elapsed.current+=performance.now()-started.current;started.current=0;
-      pausedOnce.current=true;setInterimDisplay("");
+      pausedOnce.current=true;setInterimDisplay("");setSeconds(elapsed.current/1000);
       setRecordingStatus("paused");
     } else {
       recorder.resume();started.current=performance.now();
@@ -311,6 +311,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       label,
       createdAt: new Date().toISOString()
     };
+    setSeconds(time);
     setMarks((prev) => [...prev, newMark]);
   }
 
@@ -645,46 +646,32 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
     <>
       <main className="safe-scroll px-5 recorder-home" inert={overlay!=="none"}>
         <header className="home-head">
-          <div className="brandname"><SheepVisual size="sm" decorative motion="none"/>听到了咩</div>
-          <button onClick={()=>router.push("/tasks?filter=todo")}>待办 · {recordItems.flatMap(item=>item.tasks).filter(t=>t.status!=="done").length} ›</button>
+          <div className="brandname">
+            <svg viewBox="0 0 36 30" width="32" height="28" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 20C4 12 11 7 13 10C16 15 7 21 8 14C9 7 19 2 22 7C25 12 14 22 15 15C17 6 31 7 29 15C27 23 11 27 10 22C10 18 20 16 27 23" stroke="currentColor" strokeWidth="2.7"/>
+              <path d="M28 6l3-4m.8 7 3.2-1" stroke="#3345d4" strokeWidth="2.8"/>
+            </svg>
+            听到了咩
+          </div>
+          <button onClick={()=>router.push("/tasks?filter=todo")}><CheckCircle2 size={17}/>待办 <strong>{recordItems.flatMap(item=>item.tasks).filter(t=>t.status!=="done").length}</strong></button>
         </header>
         <div className="home-grid">
-          <section className="capture">
-            <h1>有什么要记下来<span>？</span></h1>
-            <div className="dial-slot" data-waiting={waiting}>
-              <RecordingDial/>
-              <button className="dial-trigger" aria-label="开始录音" onClick={startRecording} disabled={waiting}/>
-            </div>
-            <div className="caption" role="status">{waiting?"等待麦克风授权…":"开始录音"}</div>
-            <p>最长 8 分钟，结束后可核对原文</p>
+          <section className="capture" aria-labelledby="start-title">
+            <h1 id="start-title">有什么要记下来？</h1>
+            <RecordKey waiting={waiting} start={startRecording}/>
+            <p id="record-help" role="status">{waiting?"允许使用麦克风后开始录音":"最长 8 分钟，结束后可以先改文字"}</p>
             <div className="secondary">
-              <button onClick={()=>setOverlay("upload")}><FileAudio size={23}/>上传音频</button>
-              <button onClick={()=>setOverlay("paste")}><FileText size={23}/>粘贴文字</button>
-              <button onClick={()=>setOverlay("image")}><Image size={23}/>识别图片</button>
+              <button disabled={waiting} onClick={()=>setOverlay("upload")}><FileAudio size={24}/>上传音频</button>
+              <button disabled={waiting} onClick={()=>setOverlay("paste")}><FileText size={24}/>粘贴文字</button>
+              <button disabled={waiting} onClick={()=>setOverlay("image")}><Image size={24}/>识别图片</button>
             </div>
           </section>
-          <section className="recent">
-        <SectionTitle
-          title="最近记录"
-          action={
-            <div className="flex items-center gap-3">
-              {recentRecords.length > 0 && (
-                <button
-                  onClick={() => {
-                    setSelectingRecent((value) => !value);
-                    setSelectedRecentIds([]);
-                  }}
-                  className="text-xs font-semibold text-brand"
-                >
-                  {selectingRecent ? "完成" : "管理"}
-                </button>
-              )}
-              <button onClick={()=>router.push("/history")}>
-                查看全部 ›
-              </button>
-            </div>
-          }
-        />
+          <section className="recent" aria-labelledby="recent-heading">
+            <header className="recent-head">
+              <h2 id="recent-heading">最近记录</h2>
+              {recentRecords.length>0&&<button onClick={()=>{setSelectingRecent(v=>!v);setSelectedRecentIds([])}}>{selectingRecent?"完成":"管理"}</button>}
+              <button onClick={()=>router.push("/history")}>查看全部 <ChevronRight size={14}/></button>
+            </header>
         {selectingRecent && recentRecords.length > 0 && (
           <SelectionToolbar
             selectedCount={selectedRecentVisibleIds.length}
@@ -718,20 +705,37 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
       </main>
 
       {overlay==="record" && (
-        <div className="mobile-overlay" role="dialog" aria-modal="true" aria-label="录音">
-          <section className="record-state recording-live">
-            <SheepVisual size="sm" decorative motion="none"/>
-            <span className={recordingStatus==="paused"?"pause-flag":"live"}>{recordingStatus==="paused"?"已暂停":"录音中"}</span>
-            <div className="dial-slot"><RecordingDial live seconds={seconds} marks={marks} paused={recordingStatus==="paused"}/></div><span className="sr-only">{formatTimer(seconds)}</span>
-            {meter.length>0&&<div className="wave" aria-hidden="true">{meter.map((v,i)=><i key={i} style={{height:v.height}} className={marks.some(m=>m.time<=v.time&&(i===0?m.time>v.time-.2:m.time>meter[i-1].time))?"flag":""}/>)}</div>}
-            <p>{seconds>=MAX_RECORDING_SECONDS-30?"即将或已经达到时长上限，请及时结束录音。":"上限 8 分钟、4 MiB，结束后核对文字。"}</p>
-            <div>{interimDisplay||(recordingStatus==="paused"?"已暂停":pausedOnce.current?"结束后统一转写":"等待语音输入，结束后可核对")}</div>
-            <div>{marks.map(m=><button className="mark" key={m.id} aria-label={"删除标记 "+formatTimer(m.time)} onClick={()=>removeMark(m.id)}>{formatTimer(m.time)} ×</button>)}</div>
-            <div className="controls">
+        <div className="mobile-overlay live-layer" role="dialog" aria-modal="true" aria-label="录音">
+          <section className="record-state recording-live" data-paused={recordingStatus==="paused"}>
+            <header className="listen-head">
+              <div className="brandname"><SheepVisual size="sm" decorative motion="none"/>听到了咩</div>
+              <button aria-label="退出录音" onClick={()=>setLeave(true)}><X size={21}/></button>
+            </header>
+            <div className="listen-layout">
+              <div className="listen-primary">
+                <span role="status" className={recordingStatus==="paused"?"pause-flag":"live"}>{recordingStatus==="paused"?"已暂停":"录音中"}</span>
+                <div className="listen-clock" role="timer">{timeLabel(seconds)}</div>
+                <RecordingTimeline time={seconds} peaks={meter} marks={marks} paused={recordingStatus==="paused"}/>
+                <div className="limit-hint">
+                  <span className={seconds>=MAX_RECORDING_SECONDS-30?"near-limit":""}>{seconds>=MAX_RECORDING_SECONDS-30?"接近或已达上限，请结束录音":"上限 8 分钟 · 4 MiB"}</span>
+                  <span>{marks.length} 个标记</span>
+                </div>
+              </div>
+              <section className="listen-notes" aria-label="录音内容">
+                <h2>实时文字</h2>
+                <p className={interimDisplay?"has-words":""}>{interimDisplay||(recordingStatus==="paused"?"已暂停":pausedOnce.current?"结束后统一转写":"等待语音输入，结束后可核对")}</p>
+                {marks.length>0&&<div className="listen-marks">{marks.map(m=>
+                  <button type="button" className="mark" key={m.id} aria-label={"删除"+m.label+" "+timeLabel(m.time)} onClick={()=>removeMark(m.id)}>
+                    <Flag size={14}/>{timeLabel(m.time)}<X size={13}/>
+                  </button>)}</div>}
+              </section>
+            </div>
+            <div className="controls" data-leaving={leave}>
               {leave?<><button onClick={()=>setLeave(false)}>继续录制</button><button className="finish" onClick={finishRecording}>结束录音</button></>:<>
-              <button onClick={togglePause}>{recordingStatus==="paused"?<><Play/>继续</>:<><Pause/>暂停</>}</button>
-              <button className="finish" onClick={finishRecording}><Square size={21} fill="currentColor"/>结束</button>
-              <button disabled={recordingStatus==="paused"} onClick={addMark}><Flag/>标记</button></>}
+                <button onClick={togglePause}>{recordingStatus==="paused"?<><Play/>继续</>:<><Pause/>暂停</>}</button>
+                <button className="finish" onClick={finishRecording}><span><Square size={21} fill="currentColor"/></span>结束</button>
+                <button disabled={recordingStatus==="paused"} onClick={addMark}><Flag/>标记</button>
+              </>}
             </div>
           </section>
         </div>
@@ -950,8 +954,8 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
 
       {overlay === "confirm" && transcript && (
         <FullOverlay>
-          <PanelHeader title="转写确认" subtitle="你可以先检查和修改转写内容" onClose={() => setOverlay("none")} />
-          <div className="flex flex-wrap gap-2 px-6 pb-3">
+          <PanelHeader title="核对原话" subtitle="你可以先检查和修改转写内容" onClose={() => setOverlay("none")} />
+          <div className="transcript-info flex flex-wrap gap-2 px-6 pb-3">
             <span className="rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold text-muted">
               {transcript.source === "recording" ? "录音" : "上传"}
             </span>
@@ -960,10 +964,12 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
                 {formatDuration(Math.round(transcript.duration))}
               </span>
             )}
+            {transcript.source==="recording"&&marks.length>0&&<span className="marked-count"><Flag size={14}/>{marks.length} 个标记</span>}
             {(transcript.asrMeta?.fallbackUsed||transcript.asrMeta?.provider==="mock")&&<span className="mark">示例结果</span>}
           </div>
           <div className="px-6">
             <textarea
+              aria-label="核对原话"
               value={confirmedText}
               onChange={(event) => {setConfirmedText(event.target.value);setAllowShortAudio(false);setLastError("")}}
               className="h-[260px] w-full resize-none rounded-2xl border border-line bg-white p-3.5 text-[13px] leading-7 outline-none transition focus:border-brand"
@@ -979,11 +985,12 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
               <button
                 onClick={() => {
                   const retry = retryAudioRef.current;
-                  if (retry) void transcribeAudio(retry.blob, retry.source, retry.duration, retry.audioName);
+                  if(retry)void transcribeAudio(retry.blob, retry.source, retry.duration, retry.audioName);
+                  else setConfirmedText(transcript.text);
                 }}
                 className="rounded-xl border border-line bg-white px-4 py-3 text-sm font-bold transition active:bg-surface-2"
               >
-                重新转写
+                {retryAudioRef.current?"重新转写":"恢复原话"}
               </button>
               <button onClick={() => setOverlay("none")} className="rounded-xl px-4 py-3 text-sm font-semibold text-muted transition active:bg-surface-2">
                 返回
@@ -1161,12 +1168,3 @@ function recordingFileName(mimeType?: string) {
   if (type.includes("wav")) return "recording.wav";
   return "recording.webm";
 }
-
-
-
-function formatTimer(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.floor(seconds % 60);
-  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
-}
-

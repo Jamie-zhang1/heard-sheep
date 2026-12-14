@@ -1,7 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { ChevronRight, Trash2, X } from "lucide-react";
-import { formatDateTime, priorityLabel, statusLabel } from "@/lib/format";
+import { AudioLines, FileAudio, FileText, Image as ImageIcon, ChevronRight, Trash2, X } from "lucide-react";
+import { formatDateTime, formatDuration, priorityLabel, statusLabel } from "@/lib/format";
 import { getTaskLabel, getTaskLabelName, primaryLabelId } from "@/lib/labels";
 import type { RecordItem, TaskItem } from "@/lib/types";
 import { SheepVisual } from "./SheepVisual";
@@ -306,50 +306,32 @@ export function RecordRow({
   const candidateCount = candidates.length;
   const confirmedCount = record.tasks.length;
   const done = record.tasks.filter((task) => task.status === "done").length;
-  const progress = record.tasks.length ? Math.round((done / record.tasks.length) * 100) : 0;
   const labelId = primaryLabelId(record.tasks[0]?.labels ?? candidates[0]?.labels, record.source);
+  const SourceIcon = {recording:AudioLines,paste:FileText,image:ImageIcon,upload:FileAudio}[record.source] ?? FileText;
+  const source = {recording:"录音",paste:"文字",image:"图片",upload:"音频"}[record.source];
+  const detail = confirmedCount > 0
+    ? (done === confirmedCount ? "全部完成" : "已完成 "+done+"/"+confirmedCount)
+    : candidateCount > 0 ? "待核对" : "";
   return (
-    <div className="mx-0 mb-3 flex items-center gap-2 rounded-2xl bg-white p-3 shadow-card transition hover:brightness-[0.98]">
+    <div className="record-line">
       {selectionMode && (
-        <button
-          type="button"
-          onClick={onSelect}
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
-            selected ? "border-brand bg-brand text-white" : "border-line bg-white text-transparent"
-          }`}
-          aria-label={selected ? "取消选择" : "选择记录"}
-        >
+        <button type="button" onClick={onSelect} className="select-record" aria-pressed={selected}
+          aria-label={(selected?"取消选择：":"选择记录：")+record.title}>
           <CheckMarkIcon />
         </button>
       )}
-      <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 transition active:scale-[0.99]">
-      <div className="flex w-[88px] shrink-0 items-center justify-center">
-        <LabelPill id={labelId} compact />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold leading-5">{record.title}</div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-medium leading-4 text-muted [word-break:keep-all]">
-          <span className="whitespace-nowrap">{candidateCount || confirmedCount} 条候选</span>
-          <span className="shrink-0">·</span>
-          <span className="whitespace-nowrap">{confirmedCount} 条已加入</span>
-          <span className="shrink-0">·</span>
-          <span className="whitespace-nowrap">{formatDateTime(record.createdAt)}</span>
-        </div>
-        {showProgress && confirmedCount > 0 && (
-          <div className="mt-2 flex items-center gap-2">
-            <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-2">
-              <span className="block h-full rounded-full bg-brand transition-all" style={{ width: `${progress}%` }} />
-            </span>
-            <span className="shrink-0 text-[10px] font-semibold text-muted">
-              {done}/{confirmedCount}
-            </span>
-          </div>
-        )}
-        {showProgress && confirmedCount === 0 && candidateCount > 0 && (
-          <div className="mt-2 text-[10px] font-semibold text-brand">等待确认加入任务清单</div>
-        )}
-      </div>
-        <ChevronRight size={18} className="shrink-0 text-neutral-400" />
+      <Link href={href}>
+        {!selectionMode && <span className="source-glyph"><SourceIcon size={21} strokeWidth={1.7}/><span className="sr-only">{source}</span></span>}
+        <span className="line-text">
+          <strong>{record.title}</strong>
+          <span className="line-meta">
+            <time dateTime={record.createdAt}>{formatDateTime(record.createdAt)}</time>
+            {!!record.audioDuration&&<span>{formatDuration(record.audioDuration)}</span>}
+            {showProgress&&detail?<span className={confirmedCount?"":"needs-check"}>{detail}</span>:<span>{confirmedCount} 条已加入</span>}
+          </span>
+          <span className="sr-only">{candidateCount} 条候选 · {confirmedCount} 条已加入 · {getTaskLabelName(labelId)}</span>
+        </span>
+        <ChevronRight size={17} className="line-chevron"/>
       </Link>
     </div>
   );

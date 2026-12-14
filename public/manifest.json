@@ -6,8 +6,8 @@
   "scope": "/sheep/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F7F3ED",
-  "theme_color": "#8B78FF",
+  "background_color": "#F5F6FA",
+  "theme_color": "#F5F6FA",
   "icons": [
     {
       "src": "/sheep/icons/icon-192.png",
@@ -34,6 +34,9 @@
       "purpose": "maskable"
     }
   ],
-  "categories": ["productivity", "utilities"],
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
   "lang": "zh-CN"
 }
