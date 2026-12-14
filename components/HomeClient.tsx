@@ -1,4 +1,5 @@
 "use client";
+import { ToolSketch } from "./InkMeadow";
 import { RecordKey, RecordingTimeline, timeLabel } from "./RecordingDial";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import { useRouter } from "next/navigation";
 import {
   CheckCircle2, ChevronRight,
   FileAudio,
-  FileText,
+
   Image,
 
   Pause,
@@ -649,7 +650,7 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
           <div className="brandname">
             <svg viewBox="0 0 36 30" width="32" height="28" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M2 20C4 12 11 7 13 10C16 15 7 21 8 14C9 7 19 2 22 7C25 12 14 22 15 15C17 6 31 7 29 15C27 23 11 27 10 22C10 18 20 16 27 23" stroke="currentColor" strokeWidth="2.7"/>
-              <path d="M28 6l3-4m.8 7 3.2-1" stroke="#3345d4" strokeWidth="2.8"/>
+              <path d="M28 6l3-4m.8 7 3.2-1" stroke="currentColor" strokeWidth="2.8"/>
             </svg>
             听到了咩
           </div>
@@ -657,13 +658,15 @@ export function HomeClient({ records }: { records: RecordItem[] }) {
         </header>
         <div className="home-grid">
           <section className="capture" aria-labelledby="start-title">
-            <h1 id="start-title">有什么要记下来？</h1>
+            <h1 id="start-title">有什么要记下来？<svg viewBox="0 0 113 9" fill="currentColor" aria-hidden="true">
+              <path d="M2 7C18 1 82-2 112 5Q58 3 3 8ZM44 8Q62 5 103 7Q68 7 44 9Z"/>
+            </svg></h1>
             <RecordKey waiting={waiting} start={startRecording}/>
             <p id="record-help" role="status">{waiting?"允许使用麦克风后开始录音":"最长 8 分钟，结束后可以先改文字"}</p>
             <div className="secondary">
-              <button disabled={waiting} onClick={()=>setOverlay("upload")}><FileAudio size={24}/>上传音频</button>
-              <button disabled={waiting} onClick={()=>setOverlay("paste")}><FileText size={24}/>粘贴文字</button>
-              <button disabled={waiting} onClick={()=>setOverlay("image")}><Image size={24}/>识别图片</button>
+              <button disabled={waiting} onClick={()=>setOverlay("upload")}><ToolSketch kind="audio"/>上传音频</button>
+              <button disabled={waiting} onClick={()=>setOverlay("paste")}><ToolSketch kind="text"/>粘贴文字</button>
+              <button disabled={waiting} onClick={()=>setOverlay("image")}><ToolSketch kind="image"/>识别图片</button>
             </div>
           </section>
           <section className="recent" aria-labelledby="recent-heading">

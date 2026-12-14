@@ -8,14 +8,14 @@ export const metadata: Metadata = {
   applicationName: "听到了咩",
   icons: {
     icon: [
-      { url: "/sheep/favicon.ico?v=20261214-lamb", sizes: "any" },
-      { url: "/sheep/favicon.png?v=20261214-lamb", sizes: "64x64", type: "image/png" },
-      { url: "/sheep/favicon-16x16.png?v=20261214-lamb", sizes: "16x16", type: "image/png" },
-      { url: "/sheep/favicon-32x32.png?v=20261214-lamb", sizes: "32x32", type: "image/png" },
-      { url: "/sheep/icons/icon-192.png?v=20261214-lamb", sizes: "192x192", type: "image/png" },
+      { url: "/sheep/favicon.ico?v=20261214-wool", sizes: "any" },
+      { url: "/sheep/favicon.png?v=20261214-wool", sizes: "64x64", type: "image/png" },
+      { url: "/sheep/favicon-16x16.png?v=20261214-wool", sizes: "16x16", type: "image/png" },
+      { url: "/sheep/favicon-32x32.png?v=20261214-wool", sizes: "32x32", type: "image/png" },
+      { url: "/sheep/icons/icon-192.png?v=20261214-wool", sizes: "192x192", type: "image/png" },
     ],
-    shortcut: "/sheep/favicon.ico?v=20261214-lamb",
-    apple: "/sheep/apple-touch-icon.png?v=20261214-lamb",
+    shortcut: "/sheep/favicon.ico?v=20261214-wool",
+    apple: "/sheep/apple-touch-icon.png?v=20261214-wool",
   },
   manifest: "/sheep/manifest.json",
   appleWebApp: {
@@ -32,7 +32,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#F5F6FA",
+  themeColor: "#fbfbfa",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

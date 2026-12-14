@@ -1,4 +1,4 @@
-const CACHE_NAME = "heard-sheep-static-v0.7.0";
+const CACHE_NAME = "heard-sheep-static-v0.7.3";
 const APP_BASE_PATH = "/sheep";
 
 const PRECACHE_URLS = [
